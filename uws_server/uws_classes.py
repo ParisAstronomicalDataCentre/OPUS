@@ -495,6 +495,11 @@ class Job:
                     elif url_jdl and any(url_jdl.startswith(s) for s in ["http://", "https://"]):
                         # take URL given in JDL, and replace $ID
                         furl = url_jdl.replace("$ID", value)
+                    elif not url_jdl:
+                        # value or identifier(s) without access URL in JDL: given as is to the job
+                        self.parameters[pname] = {"value": value, "byref": False, "entity_id": None}
+                        logger.info(f"Input '{pname}' is kept as a value: {value}")
+                        continue
                     else:
                         raise InvalidInputError(
                             f"Input '{pname}': '{value}' is not an identifier of the entity store, nor a URL"

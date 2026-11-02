@@ -67,7 +67,7 @@ its `ID` and `name` attributes. It contains:
     | `multiplicity` | Number of entities expected | `voprov:UsedDescription.multiplicity` |
     | `default` | Default value (file name or identifier) | `voprov:Entity.id` |
     | `content_type` | Type of content (e.g. `image/fits`) | `voprov:EntityDescription.content_type` |
-    | `url` | `file://$ID` for an uploaded file, or URL to get the data from its identifier (`$ID`) | `voprov:EntityDescription.url` |
+    | `url` | `file://$ID` for an uploaded file, URL to get the data from its identifier (`$ID`), or empty for a value or identifiers given as is to the job (e.g. a list of IDs separated by spaces or commas) | `voprov:EntityDescription.url` |
 
 * `GROUP name="Generated"`: the results of the job, one `GROUP` (`utype="voprov:WasGeneratedBy"`) each, named after
   the result, with a `DESCRIPTION` and the `PARAM` elements `role`, `multiplicity`

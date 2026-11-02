@@ -338,7 +338,8 @@ def job2prov(
                 else:
                     # Entity is a value or an ID
                     location = None
-                    if "*" in pdict["multiplicity"] or int(pdict["multiplicity"]) > 1:
+                    multiplicity = pdict["multiplicity"]
+                    if not (multiplicity.isdigit() and int(multiplicity) <= 1):  # several values, or not specified
                         sep = pdict.get("separator", " ")
                         if "," in value:
                             sep = ","

@@ -428,7 +428,8 @@
     //				    $('input[name=used_default_' + i + ']').val(jdl.used[used]['default']);
     //				    $('input[name=used_annotation_' + i + ']').val(jdl.used[used]['annotation']);
                         if (jdl.used[used]['url'].indexOf('file://') == -1) {
-                            $('input[name=used_isfile_' + i + '][value=ID]').prop("checked", true);
+                            var isfile = jdl.used[used]['url'] ? 'ID' : 'value';
+                            $('input[name=used_isfile_' + i + '][value=' + isfile + ']').prop("checked", true);
                             $('input[name=used_url_' + i + ']').val(jdl.used[used]['url']);
                         }
                     };

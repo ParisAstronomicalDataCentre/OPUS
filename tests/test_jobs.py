@@ -17,6 +17,7 @@ import os
 import shutil
 import time
 import xml.etree.ElementTree as ET
+from urllib.parse import unquote_plus
 
 import psutil
 import pytest
@@ -221,6 +222,46 @@ class TestInvalidInputError:
         assert response.status_code == 400, response.text
         assert reason in html.unescape(response.text)
         assert self.job_ids(server) == before  # the job is not kept
+
+
+@pytest.fixture(scope="module", params=["", "*", "2"])
+def values_job(request, server):  # noqa: F811 (server fixture)
+    """test_activity_2 with an input without URL, for several multiplicities"""
+    jobname = f"test_values_{['', '*', '2'].index(request.param)}"
+    with open(os.path.join(TEST_JOBS, "test_activity_2_vot.xml")) as f:
+        votable = f.read()
+    votable = votable.replace("test_activity_2", jobname).replace('value="file://$ID"', 'value=""')
+    votable = votable.replace(
+        '<PARAM name="multiplicity" value="" arraysize="*" datatype="char" utype="voprov:UsedDescription',
+        f'<PARAM name="multiplicity" value="{request.param}" arraysize="*" datatype="char" utype="voprov:UsedDescription',
+    )
+    with open(f"{settings.JDL_PATH}/votable/{jobname}_vot.xml", "w") as f:
+        f.write(votable)
+    getattr(uws_jdl, settings.JDL)().save_script(jobname, 'echo "$input" > $output\n')
+    return jobname
+
+
+class TestInputValues:
+    """Input without access URL in the job definition: the value is given as is to the job"""
+
+    def test_ids_kept(self, server, values_job):  # noqa: F811 (server fixture)
+        job_url = create_job(server, values_job, input="23523 23526", text="x")
+        assert wait(job_url) == "COMPLETED"
+        assert result(job_url).strip() == "23523 23526"
+        root = ET.fromstring(requests.get(f"{job_url}/parameters", auth=AUTH).text)
+        param = next(p for p in root if p.get("id") == "input")
+        assert unquote_plus(param.text) == "23523 23526" and param.get("byReference") != "true"
+        # one used entity per identifier in the provenance
+        wait_saved(job_url)
+        prov = requests.get(f"{job_url}/provjson", auth=AUTH)
+        assert prov.status_code == 200, prov.text
+        assert "23523" in prov.json()["entity"] and "23526" in prov.json()["entity"]
+        assert requests.get(f"{job_url}/provxml", auth=AUTH).status_code == 200
+
+    def test_required(self, server, values_job):  # noqa: F811 (server fixture)
+        response = requests.post(f"{server}/{values_job}", data={"input": "", "text": "x"}, auth=AUTH, allow_redirects=False)
+        assert response.status_code == 400
+        assert "Input 'input' is required" in html.unescape(response.text)
 
 
 class TestProvenance:
