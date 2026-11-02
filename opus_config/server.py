@@ -53,7 +53,7 @@ class ServerSettings(CommonSettings):
 
     # IP of the web server
     BASE_IP: str = "127.0.0.1"
-    LOCAL_USER: str = "www"  # Apache user (may be www, _www, apache...)
+    LOCAL_USER: str = "www"  # SLURM: account running OPUS, used by the jobs on the cluster to copy files by scp
 
     ### Security settings
 

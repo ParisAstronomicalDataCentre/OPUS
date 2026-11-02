@@ -22,6 +22,7 @@ import re
 import signal
 import subprocess as sp
 import threading
+from urllib.parse import urlparse
 
 import psutil
 import requests
@@ -499,7 +500,9 @@ class SLURMManager(Manager):
         self.user = settings.SLURM_USER
         self.mail = settings.SLURM_MAIL_USER
         self.ssh_arg = self.user + "@" + self.host
-        self.ssh_arg_uws = settings.LOCAL_USER + "@" + settings.BASE_URL.split("://")[-1]
+        # Used by the jobs on the cluster to copy files from the server: host name only, without the port or
+        # the path of BASE_URL (e.g. https://host/opus_server behind nginx)
+        self.ssh_arg_uws = settings.LOCAL_USER + "@" + urlparse(settings.BASE_URL).hostname
         # PATHs
         self.scripts_path = settings.SLURM_SCRIPTS_PATH
         self.jobdata_path = settings.SLURM_JOBDATA_PATH
