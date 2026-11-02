@@ -29,6 +29,7 @@ COPY uws_server/ /opt/opus/uws_server/
 COPY uws_client/app.py ./app_client.py
 COPY uws_server/app.py ./app_server.py
 COPY generate_nginx_config.py ./generate_nginx_config.py
+COPY docker_set_host.py ./docker_set_host.py
 
 # Install the project itself now that the sources are copied
 RUN uv sync --locked --no-dev
@@ -43,7 +44,7 @@ ENV PATH="/usr/local/bin:$PATH"
 # docker-compose.yml), nginx.conf is generated from them at start (see docker-start.sh)
 
 # Exposition du port
-EXPOSE 80
+EXPOSE 80 443
 
 # Copy the script
 COPY docker-start.sh /docker-start.sh

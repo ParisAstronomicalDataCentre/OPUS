@@ -134,8 +134,83 @@ secrets), when the `db_data` volume is created. To change the password later, ch
     $ docker compose exec db psql -U opus -d opus -c "ALTER USER opus PASSWORD '<new password>'"
     $ docker compose up -d
 
-The ports of PostgreSQL (5432) and Adminer (8081) are exposed for development: for a deployment on a server, remove
-those ports from `docker-compose.yml`.
+The ports of PostgreSQL (5432) and Adminer (8081) are published on the local interface of the host only. On a server,
+Adminer can be reached through an SSH tunnel (`ssh -L 8081:localhost:8081 <server>`), or both services' ports can be
+removed from `docker-compose.yml`.
+
+### Deployment on a Debian server
+
+These steps deploy OPUS with HTTPS on a Debian VM, in `/opt/opus`, with `opus.example.org` as the host name. The VM
+needs a DNS name, as the calls made from the container depend on it. `OPUS_BASE_URL`
+has to use this name, without a port: an IP address is not supported, as the jobs in the container would then
+report their phase through the public address and be denied.
+
+**1. Install Docker** from the Docker repository (the `docker-compose-plugin` package), then `git` and `curl`:
+
+    $ sudo apt-get update
+    $ sudo apt-get install -y ca-certificates curl git
+    $ sudo install -m 0755 -d /etc/apt/keyrings
+    $ sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+    $ echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list
+    $ sudo apt-get update
+    $ sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    $ sudo usermod -aG docker $USER    # then log in again: members of this group are equivalent to root
+
+Install `uv` and `just` as described in the local installation, they are used to generate the settings.
+
+**2. Open the ports** 80 and 443 in the firewall of the VM or of the hosting provider. Note that the ports published
+by Docker bypass `ufw`: the `ports` of `docker-compose.yml` decide what is reachable.
+
+**3. Get the code and generate the settings** (see [Get the code](#get-the-code-from-the-git-repository)), as a user
+in the `docker` group, and with `/opt/opus` writable by this user:
+
+    $ cd /opt/opus
+    $ cp Dockerfile.dist Dockerfile
+    $ cp docker-compose.dist.yml docker-compose.yml
+    $ just env .env.docker.dist > .env.docker
+    $ chmod 600 .env.docker
+
+Then set the URLs, and uncomment the certificate files, in `.env.docker`:
+
+    OPUS_BASE_URL=https://opus.example.org/opus_server
+    OPUS_UWS_CLIENT_ENDPOINT=https://opus.example.org/opus_client
+    OPUS_TLS_CERT_FILE=/etc/opus/tls/fullchain.pem
+    OPUS_TLS_KEY_FILE=/etc/opus/tls/privkey.pem
+
+**4. Install the certificate and start the services**. Copy the current certificate for this host name to `tls/`, with
+`fullchain.pem` containing the certificate and its intermediates. It has to be valid, as the client verifies it when
+calling the server through `OPUS_BASE_URL`. nginx serves HTTP only as long as these files do not exist:
+
+    $ mkdir -p tls
+    $ install -m 644 /path/to/fullchain.pem tls/fullchain.pem
+    $ install -m 600 /path/to/privkey.pem tls/privkey.pem
+    $ docker compose up --build -d
+
+When the certificate is renewed, install the new files and reload nginx, without interrupting the jobs, with the path
+of the directory containing them:
+
+    $ sudo RENEWED_LINEAGE=/path/to/certificate ./docker-tls-deploy.sh
+
+**5. Check the deployment**. The client is at https://opus.example.org/opus_client/. Log in as `opus-admin` (`OPUS_ADMIN_NAME`) with
+`OPUS_ADMIN_DEFAULT_PW` from `.env.docker`, and change this password, then that of `testuser`. Run a test job: if it
+stays in the same phase, see `docker compose logs opus-app` and the logs in the `opus_data` volume.
+
+**6. Schedule the maintenance and the backups** with `cron` on the host, e.g. daily (see the
+[Admin guide](admin_guide.md), and use a directory that is copied outside the VM):
+
+    0 3 * * * cd /opt/opus && docker compose exec -T opus-app curl -sS http://localhost:8082/handler/maintenance/__all__
+    0 2 * * * cd /opt/opus && docker compose exec -T db pg_dump -U opus opus | gzip > /var/backups/opus_db.sql.gz
+
+The result files and the database of the client users (`db/flask_login.db`) are in the `opus_data` volume, named
+`opus_opus_data` if the directory is `/opt/opus`. To back it up:
+
+    $ docker run --rm -v opus_opus_data:/data:ro -v /var/backups:/backup debian tar czf /backup/opus_data.tar.gz -C /data .
+
+Also keep a copy of `.env.docker`: without its secrets, the passwords of the client users are no longer valid.
+
+To update OPUS, see [Upgrade](upgrade.md), or for a version with the same settings: `git pull`, compare `Dockerfile` and
+`docker-compose.yml` with their templates, then `docker compose up --build -d`. Restarting the `opus-app` container
+stops the running jobs of the Local manager.
 
 
 ## Installation with Apache and mod_wsgi

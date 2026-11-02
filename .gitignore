@@ -36,3 +36,5 @@ htmlcov/
 .uvicorn_*.pid
 # nginx configuration, generated from the settings (just nginx_conf, docker-start.sh)
 nginx/nginx.conf
+# Certificate for HTTPS with Docker
+tls/

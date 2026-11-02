@@ -11,3 +11,5 @@ Dockerfile*
 # Settings with secrets, given at runtime (env_file)
 .env
 .env.*
+# Certificate for HTTPS, mounted at runtime
+tls

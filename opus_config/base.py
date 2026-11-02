@@ -48,6 +48,10 @@ class CommonSettings(BaseSettings):
     UWS_SERVER_ENDPOINT: str = "/uws"
     SCIM_ENDPOINT: str = "/scim"
 
+    # Certificate and private key for HTTPS, used in the generated nginx.conf (generate_nginx_config.py)
+    TLS_CERT_FILE: str = ""
+    TLS_KEY_FILE: str = ""
+
     # Number of threads handling the requests in parallel (per uvicorn worker), e.g. a request
     # waiting for a phase change (WAIT) holds a thread
     WSGI_THREADS: int = Field(default=10, ge=1)

@@ -19,7 +19,7 @@ services:
       timeout: 5s
       retries: 10
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"  # only from the host: published ports bypass a firewall like ufw
     volumes:
       - db_data:/var/lib/postgresql
 
@@ -31,19 +31,19 @@ services:
     env_file: .env.docker  # OPUS settings (see .env.docker.dist)
     ports:
       - "80:80"
+      - "443:443"
     depends_on:
       db:
         condition: service_healthy
     volumes:
       -  opus_data:/var/opt/opus
-    extra_hosts:
-      - "opus-docker.localhost:127.0.0.1"
+      - ./tls:/etc/opus/tls:ro  # certificate for HTTPS, see OPUS_TLS_CERT_FILE in .env.docker
 
   adminer:
     image: adminer
     restart: always
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"  # only from the host (e.g. through an SSH tunnel)
 
 volumes:
   db_data:
