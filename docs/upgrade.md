@@ -83,6 +83,8 @@ Main changes
   Job Definitions (validation, history of the versions, deleted definitions), Logs. The list of all the jobs is at
   `/jobs/_all_` (previously `/jobs/all`, still accepted if no job is named `all`). The client can also show the
   jobs of an external UWS service, e.g. a TAP server (see the [Admin guide](admin_guide.md)).
+* **Sign out** is sent with a `POST` request (form of the menu). `/accounts/oidc/logout` only accepts `POST`, and
+  from Flask-Security 5.9, so does `/accounts/logout`: a link or a script using `GET` gets an error `405`.
 * The server describes itself with the IVOA Support Interfaces (VOSI): `<server>/capabilities` and
   `<server>/availability` (public, see the [Admin guide](admin_guide.md)).
 * New settings: `OPUS_BATCH_SHELL` (shell of the job scripts, `/bin/bash -l` by default), and `OPUS_UWS_AUTH=None`

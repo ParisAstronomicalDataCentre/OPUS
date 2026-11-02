@@ -67,10 +67,11 @@
                                 </li>
 {% endif %}
                                 <li><hr class="dropdown-divider"></li>
-                                <li><a class="dropdown-item" href="{{ url_for('oidc_logout') if session.oidc_idp else url_for_security('logout') }}">
-                                    <span class="bi bi-box-arrow-right"></span>
-                                    Sign out</a>
-                                </li>
+                                <li><form method="post" action="{{ url_for('oidc_logout') if session.oidc_idp else url_for_security('logout') }}">
+                                    <button type="submit" class="dropdown-item">
+                                        <span class="bi bi-box-arrow-right"></span>
+                                        Sign out</button>
+                                </form></li>
                             </ul>
                         </li>
 {% else %}

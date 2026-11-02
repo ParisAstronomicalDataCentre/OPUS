@@ -378,7 +378,7 @@ def oidc_callback():
     return redirect(url_for("home"))
 
 
-@app.route("/accounts/oidc/logout")
+@app.route("/accounts/oidc/logout", methods=["POST"])
 def oidc_logout():
     # Before the local logout (which revokes and removes the tokens, see on_user_logged_out):
     # URL ending the session of the user on the Identity Provider, if any

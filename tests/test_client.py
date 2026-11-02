@@ -194,7 +194,7 @@ class TestRegister:
     def test_register_existing(self, client):
         email = f"register{time.time_ns()}@example.org"
         self.register(client, email)
-        client.get("/accounts/logout")
+        client.post("/accounts/logout")
         response = self.register(client, email)
         assert response.status_code == 200  # form shown again, with an error
         assert "is already associated with an account" in response.get_data(as_text=True)
@@ -209,14 +209,14 @@ class TestPasswordLogin:
         response = client.post("/accounts/login", data={"email": local_user, "password": PASSWORD}, base_url=base_url)
         assert response.status_code == 302
         assert response.headers["Location"] in ("/", f"{base_url}/")
-        response = client.get("/accounts/logout", base_url=base_url)
+        response = client.post("/accounts/logout", base_url=base_url)
         assert response.status_code == 302
         assert response.headers["Location"] in ("/accounts/login", f"{base_url}/accounts/login")
         # client behind nginx, with a path prefix (uvicorn --root-path /opus_client, i.e. SCRIPT_NAME)
         prefixed = f"{base_url}/opus_client"
         response = client.post("/accounts/login", data={"email": local_user, "password": PASSWORD}, base_url=prefixed)
         assert response.headers["Location"] in ("/opus_client/", f"{base_url}/opus_client/")
-        response = client.get("/accounts/logout", base_url=prefixed)
+        response = client.post("/accounts/logout", base_url=prefixed)
         assert response.headers["Location"] in ("/opus_client/accounts/login", f"{base_url}/opus_client/accounts/login")
 
     def test_login_logout(self, client, local_user):
@@ -229,9 +229,17 @@ class TestPasswordLogin:
         with client.session_transaction() as session:
             assert "auth" not in session and token not in str(dict(session))
         assert menu(client) == (local_user, "Local", True)
-        client.get("/accounts/logout")
+        client.post("/accounts/logout")
         assert not signed_in(client)
         assert "is now logged out" in client.get("/").get_data(as_text=True)
+
+    def test_sign_out_menu(self, client, local_user, monkeypatch):
+        """Sign out is a form (POST only from Flask-Security 5.9), without CSRF token"""
+        password_login(client, local_user)
+        assert '<form method="post" action="/accounts/logout">' in client.get("/").get_data(as_text=True)
+        monkeypatch.setitem(c.app.config, "WTF_CSRF_ENABLED", True)
+        assert client.post("/accounts/logout").status_code == 302
+        assert not signed_in(client)
 
     def test_abandoned_oidc_login(self, client, local_user):
         with client.session_transaction() as s:
@@ -295,8 +303,17 @@ class TestOIDCLogin:
 class TestOIDCLogout:
 
     def logout(self, client):
-        response = client.get("/accounts/oidc/logout")
+        response = client.post("/accounts/oidc/logout")
         return response.headers["Location"]
+
+    def test_sign_out_menu(self, client, idp, monkeypatch):
+        idp.login(client, email=unique_email("menu"))
+        assert '<form method="post" action="/accounts/oidc/logout">' in client.get("/").get_data(as_text=True)
+        assert client.get("/accounts/oidc/logout").status_code == 405
+        assert signed_in(client)
+        monkeypatch.setitem(c.app.config, "WTF_CSRF_ENABLED", True)
+        assert client.post("/accounts/oidc/logout").status_code == 302
+        assert not signed_in(client)
 
     def test_revocation(self, client, idp):
         email = unique_email("logout")
@@ -569,14 +586,14 @@ class TestPreferences:
         # default preferences: no warning
         page = client.post("/accounts/login", data=login, follow_redirects=True).get_data(as_text=True)
         assert "is now logged in" in page and "differ from the settings" not in page
-        client.get("/accounts/logout")
+        client.post("/accounts/logout")
         # another server: warning with the values and their defaults, kept until closed
         monkeypatch.setitem(c.app.config, "UWS_SERVER_URL", "http://tap.example.org")
         page = client.post("/accounts/login", data=login, follow_redirects=True).get_data(as_text=True)
         assert "Client Preferences</a> differ from the settings" in page
         assert f"UWS_SERVER_URL = http://tap.example.org (default: {c.SETTINGS_CONFIG['UWS_SERVER_URL']})" in page
         assert 'class="alert alert-warning alert-dismissible' in page
-        client.get("/accounts/logout")
+        client.post("/accounts/logout")
         # not for the other users
         password_login(client, local_user)
         assert "differ from the settings" not in client.get("/").get_data(as_text=True)
