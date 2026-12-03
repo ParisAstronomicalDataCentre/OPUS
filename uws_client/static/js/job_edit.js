@@ -34,7 +34,8 @@
             location.href = client_endpoint + uws_client.client_endpoint_job_form + "/" + jobname + '?' + query_string;
         })
         $('#provsap').click( function() {
-            location.href = server_url + "/provsap?ID=" + jobid + "&DESCRIPTIONS=1&CONFIGURATION=1&ATTRIBUTES=0&DEPTH=ALL";
+            // in a new window (tab), the job page stays open
+            window.open(server_url + "/provsap?ID=" + jobid + "&DESCRIPTIONS=1&CONFIGURATION=1&ATTRIBUTES=0&DEPTH=ALL", "_blank", "noopener");
         })
     });
 

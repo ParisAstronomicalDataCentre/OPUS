@@ -95,7 +95,7 @@ The client has **built-in descriptions** for the standards it knows, in the file
 `uws_client/static/js/uws_descriptions.json` (loaded by `uws_descriptions.js`, which describes its format): a TAP
 query has the parameters `QUERY`, `LANG`, `RESPONSEFORMAT`, `MAXREC`, `RUNID` and `UPLOAD`, completed with the
 capabilities of the service (query languages, output formats, default and limit of the number of rows, uploads
-accepted or not, limits of the jobs). With a description, a job can be created with **Create New Job** (the query
+accepted or not, limits of the jobs). With a description, a job can be created with **Create new job** (the query
 is submitted and started) and started; the jobs cannot be aborted, deleted or run again from the client. Without
 description, the jobs are **read-only**: the buttons that create or modify a job are disabled. If the capabilities
 of the service are not available, the description is found from the name of the job list (`async`).

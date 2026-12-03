@@ -17,6 +17,17 @@
         <div id="new_job_form" class="card mb-3">
             <div class="card-header clearfix">
                 <div class="btn-group float-end">
+                    <a id="to_job_list" class="actions btn btn-outline-secondary" href="{{ url_for('job_list', jobname=jobname.split('/')[-1]) }}"
+                       data-base="{{ url_for('job_list') }}" title="Jobs of this job definition">
+                        <span class="bi bi-list-ul"></span>
+                        &nbsp;Job list
+                    </a>
+{% if is_admin  %}
+                    <a href="{{ url_for('server_jobs') }}" type="button" class="actions btn btn-outline-secondary">
+                        <span class="bi bi-pencil-square"></span>
+                        &nbsp;Job Definitions
+                    </a>
+{% endif %}
                     <button id="submit_jdl" type="button" class="actions btn btn-primary"
                             title="Submission will create a JDL file based on the form inputs. This JDL file is temporary and needs to be tested and validated by an administrator to set up a new job.">
                         <span class="bi bi-send-fill"></span>
@@ -28,10 +39,6 @@
                         <span class="bi bi-check-lg"></span>
                         &nbsp;Validate Job Definition
                     </button>
-                    <a href="{{ url_for('server_jobs') }}" type="button" class="actions btn btn-outline-secondary">
-                        <span class="bi bi-pencil-square"></span>
-                        &nbsp;Job Definitions
-                    </a>
 <!--
                     <button id="cp_script" type="button" class="actions btn btn-outline-secondary">
                         <span class="bi bi-file-earmark"></span>

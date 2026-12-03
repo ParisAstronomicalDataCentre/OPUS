@@ -55,7 +55,7 @@ parameter. Fill the form:
 
 Submit the form: the job is created and started on the server, and its page is displayed.
 
-**Create New Job** gives an empty form for the selected job, and **Edit job definition** opens its definition.
+**Create new job** gives an empty form for the selected job, and **Open job definition** opens its definition.
 
 
 Follow the jobs
@@ -63,7 +63,7 @@ Follow the jobs
 
 **Job List** shows the jobs for the job name selected in the list (or all jobs), with for each job: its identifier,
 its label (`runId`), its creation time, its **phase**, and buttons to open its page, and to start, abort or delete it.
-Click **Refresh List** to update the list.
+Click **Refresh list** to update the list.
 
 The phase of a job follows the UWS pattern:
 
@@ -97,7 +97,7 @@ The buttons at the top give access to:
 * **Provenance graph**: a graph of the provenance of the job (its parameters, input files, results, and the
   description of the job), following the IVOA Provenance Data Model,
 * **Rerun job**: the form of the job, filled with the same parameters, to run a new job,
-* **Edit job definition** and **Back to job list**.
+* **Open job definition** and **Back to job list**.
 
 
 Define a new job

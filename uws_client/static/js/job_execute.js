@@ -70,6 +70,12 @@
                 window.location.href =  client_endpoint + uws_client.client_endpoint_job_form + "/" + jobname;
             };
         });
+        $('#edit_jdl').click( function() {
+            var jobname = $('select[name=jobname]').val();
+            if (jobname) {
+                window.location.href =  client_endpoint + uws_client.client_endpoint_job_definition + "/" + jobname;
+            };
+        });
         $('#create_new_job').click( function() {
             var jobname = $('select[name=jobname]').val();
             if (jobname) {

@@ -341,8 +341,16 @@
     // ----------
     // Load/Read
 
+    // Link to the job list of the job definition in the form (without tmp/: the jobs use the validated definition)
+    function update_job_list_link() {
+        var jobname = $('input[name=name]').val().replace(/^tmp\//, '');
+        var base = $('#to_job_list').data('base').replace(/\/$/, '');
+        $('#to_job_list').attr('href', base + '/' + encodeURIComponent(jobname));
+    }
+
 	function load_jdl() {
         // Load jdl file from server and fill jdl_form
+        update_job_list_link();
         var jobname = $('input[name=name]').val();
         if (jobname.length > 0) {
             $('#loading').show();
@@ -740,6 +748,7 @@
             load_jdl();
         };
         // Add event functions
+        $('input[name=name]').on('input change', update_job_list_link);
         $('#import_jdl').submit( function(event) {
             event.preventDefault();
             import_jdl();
