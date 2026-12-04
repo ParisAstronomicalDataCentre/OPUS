@@ -41,6 +41,7 @@ from .settings import (
     DT_FMT,
     PHASE_CONVERT,
     PHASES,
+    SLURM_PARAMETERS,
     CustomAdapter,
     logger_init,
     set_log_username,
@@ -695,6 +696,21 @@ def get_log():
         abort_404(f"Log file {name} not found")
     response.content_type = "text/plain; charset=UTF-8"
     return "\n".join(logs.tail(files[name], logs.lines_param(request.query.get("LINES"))))
+
+
+@app.get("/manager")
+def get_manager():
+    """Manager of the jobs, and with SLURM, the default values of the sbatch options of the jobs, which can be
+    changed for a job with the job parameters slurm_<option> (e.g. shown on the profile page of the client)
+    :return: json, e.g. {"manager": "SLURM", "parameters": {"slurm_partition": {"default": "short", "description": ...}}}
+    """
+    parameters = {}
+    if settings.MANAGER == "SLURM":
+        for k, description in SLURM_PARAMETERS.items():
+            # None: not given to sbatch, SLURM uses the default of the account of the cluster
+            default = settings.SLURM_SBATCH_DEFAULT.get(k.split("slurm_", 1)[-1])
+            parameters[k] = {"default": default, "description": description}
+    return {"manager": settings.MANAGER, "parameters": parameters}
 
 
 @app.get("/jdl")

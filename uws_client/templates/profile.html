@@ -8,6 +8,7 @@
                     <label class="col-md-4 col-form-label">{{ profile[key]['label'] }}</label>
                     <div id="div_' + pname + '" class="col-md-8 controls">
                         <input class="form-control" name="{{ key }}" type="text" title="{{ profile[key]['description'] }}" value="{{ profile[key]['value'] }}"{{ ' disabled' if 'disabled' in profile[key] }}/>
+                        {% if profile[key]['help'] %}<div class="form-text">{{ profile[key]['help'] }}</div>{% endif %}
                     </div>
                 </div>
                 {% endfor %}

@@ -178,7 +178,7 @@ class ServerSettings(CommonSettings):
             self.TRUSTED_CLIENTS = dict(local_ips)
         self.JOB_SERVERS = ip_patterns(self.JOB_SERVERS, "JOB_SERVERS")
         self.TRUSTED_CLIENTS = ip_patterns(self.TRUSTED_CLIENTS, "TRUSTED_CLIENTS")
-        if self.SLURM_MAIL_USER is None:
+        if not self.SLURM_MAIL_USER:
             self.SLURM_MAIL_USER = self.ADMIN_EMAIL
         return self
 

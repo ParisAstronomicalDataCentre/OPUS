@@ -11,7 +11,6 @@ import sys
 from a2wsgi import WSGIMiddleware
 
 from opus_config.asgi import with_root_path
-
 from uws_server import uws_server
 
 curdir = os.path.dirname(__file__)

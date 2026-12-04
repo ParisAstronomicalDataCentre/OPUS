@@ -412,6 +412,19 @@ class TestProxy:
         assert response.status_code == 200
         assert "jobnames" in response.get_json()
 
+    def test_profile_slurm_defaults(self, client, local_user, live_server, monkeypatch):
+        """SLURM manager on the server: the defaults of the jobs are shown on the profile page (read-only)"""
+        password_login(client, local_user)
+        assert "SLURM" not in client.get("/accounts/profile").get_data(as_text=True)  # no manager in the tests
+        monkeypatch.setattr(server_settings, "MANAGER", "SLURM")
+        monkeypatch.setattr(server_settings, "SLURM_SBATCH_DEFAULT", {"partition": "short", "mem": "1gb"})
+        page = client.get("/accounts/profile").get_data(as_text=True)
+        assert re.search(r'name="slurm_partition" [^>]*value="short" disabled', page)
+        assert re.search(r'name="slurm_account" [^>]*value="\(default of the account on the cluster\)" disabled', page)
+        assert "can be changed for a job with the parameter slurm_partition" in page
+        # the token can still be saved (the SLURM fields are disabled, not sent)
+        assert client.post("/accounts/profile", data={"token": stored_token(local_user)}).status_code == 303
+
     def test_repeated_parameter(self, client, local_user, live_server):
         """All the values of a repeated parameter are sent to the server (e.g. PHASE filter of the job list, used to
         list the archived jobs too)"""

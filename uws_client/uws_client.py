@@ -583,6 +583,33 @@ def on_user_logged_out(sender, user):
     flash(f'"{user.email}" is now logged out', "info")
 
 
+def slurm_defaults(profile):
+    """Add to the profile the default values of the SLURM options of the jobs, given by the server
+
+    Returns:
+        the keys added to the profile (none if the server does not use the SLURM manager, or does not answer)
+    """
+    try:
+        response = requests.get(f"{app.config['UWS_SERVER_URL']}/manager", timeout=5)
+        response.raise_for_status()
+        manager = response.json()
+    except Exception as e:
+        logger.debug(f"Cannot get the manager of the server: {type(e).__name__}")
+        return []
+    keys = []
+    for k, p in (manager.get("parameters") or {}).items():
+        default = p.get("default")
+        profile[k] = {
+            "value": default if default not in (None, "") else "(default of the account on the cluster)",
+            "label": f"SLURM {k.split('slurm_', 1)[-1]}",
+            "description": p.get("description", ""),
+            "help": f"Default for your jobs, can be changed for a job with the parameter {k}",
+            "disabled": True,
+        }
+        keys.append(k)
+    return keys
+
+
 @app.route("/accounts/profile", methods=["GET", "POST"])
 @login_required
 def profile():
@@ -613,6 +640,8 @@ def profile():
         else:
             flash("No token found in form")
         return redirect(url_for("profile"), 303)
+    # SLURM manager: default values of the sbatch options of the jobs (read-only, changed with job parameters)
+    order.extend(slurm_defaults(profile))
     return render_template("profile.html", order=order, profile=profile)
 
 

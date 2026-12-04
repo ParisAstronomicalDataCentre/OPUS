@@ -13,8 +13,8 @@ Dicts and lists are given as JSON in environment variables and .env.
 
 import os
 import warnings
-from urllib.parse import urlparse
 from collections.abc import Callable
+from urllib.parse import urlparse
 
 from pydantic import Field, ImportString, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict

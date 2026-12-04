@@ -40,6 +40,11 @@ The token can be changed from the profile page. On the server, a user is identif
 with another token, you use another account on the server, with its own jobs and permissions (the jobs created with
 the previous token are no longer visible with the new one).
 
+When the jobs run on a SLURM cluster, the profile page also shows the SLURM options used by default for your jobs
+(e.g. the partition, i.e. the queue, and the account charged for the jobs). They can be changed for a job with the
+job parameters `slurm_partition`, `slurm_account`, ... (in the job form, added with the control parameters list, or
+with the REST interface).
+
 
 Run a job
 ---------

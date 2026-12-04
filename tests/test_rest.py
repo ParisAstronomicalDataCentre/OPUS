@@ -40,6 +40,19 @@ def job_ids(server, query="", auth=AUTH):  # noqa: F811 (server fixture)
     return [job.get("id") or job.find("{*}jobId").text for job in ET.fromstring(xml)]
 
 
+class TestManager:
+
+    def test_manager(self, live_server, monkeypatch):
+        url = f"{live_server}/manager"
+        assert requests.get(url).json() == {"manager": settings.MANAGER, "parameters": {}}
+        monkeypatch.setattr(settings, "MANAGER", "SLURM")
+        monkeypatch.setattr(settings, "SLURM_SBATCH_DEFAULT", {"partition": "short"})
+        parameters = requests.get(url).json()["parameters"]
+        assert parameters["slurm_partition"]["default"] == "short"
+        assert parameters["slurm_account"]["default"] is None  # default of the account on the cluster
+        assert parameters["slurm_account"]["description"]
+
+
 class TestScim:
 
     @pytest.fixture
