@@ -87,6 +87,10 @@ Main changes
   from Flask-Security 5.9, so does `/accounts/logout`: a link or a script using `GET` gets an error `405`.
 * The server describes itself with the IVOA Support Interfaces (VOSI): `<server>/capabilities` and
   `<server>/availability` (public, see the [Admin guide](admin_guide.md)).
+* **SLURM manager**: the server sends the files of the jobs (parameters, job definition, uploaded input files) to the
+  cluster before submitting them, the jobs no longer copy them from the server with `scp`. The SSH key of the cluster
+  account in `.ssh/authorized_keys` of the account running OPUS on the server is no longer needed (it can be removed),
+  and the setting `LOCAL_USER` is removed.
 * New settings: `OPUS_BATCH_SHELL` (shell of the job scripts, `/bin/bash -l` by default), and `OPUS_UWS_AUTH=None`
   (no credentials sent by the client, for an external service). The template `.env.dist` gives the default and the
   possible values of the settings.

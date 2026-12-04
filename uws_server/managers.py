@@ -19,10 +19,11 @@ import contextlib
 import datetime as dt
 import os
 import re
+import shlex
+import shutil
 import signal
 import subprocess as sp
 import threading
-from urllib.parse import urlparse
 
 import psutil
 import requests
@@ -500,9 +501,6 @@ class SLURMManager(Manager):
         self.user = settings.SLURM_USER
         self.mail = settings.SLURM_MAIL_USER
         self.ssh_arg = self.user + "@" + self.host
-        # Used by the jobs on the cluster to copy files from the server: host name only, without the port or
-        # the path of BASE_URL (e.g. https://host/opus_server behind nginx)
-        self.ssh_arg_uws = settings.LOCAL_USER + "@" + urlparse(settings.BASE_URL).hostname
         # PATHs
         self.scripts_path = settings.SLURM_SCRIPTS_PATH
         self.jobdata_path = settings.SLURM_JOBDATA_PATH
@@ -563,14 +561,16 @@ class SLURMManager(Manager):
     def start(self, job):
         """Start job on SLURM server
 
+        The files of the job (parameters, job definition, uploaded input files) are sent by the server with scp, as
+        SLURM_USER: the cluster does not connect to the server (no ssh key needed from the cluster to the server).
+
         Returns:
             process_id on SLURM server
         """
-        # Create jobdata and workdir (to upload the scripts, parameters and input files)
+        # Create jobdata dir, and its uploads dir for the input files (copied to the workdir by the job: the workdir
+        # is created on the node, it may be on a filesystem local to the node)
         jd = f"{self.jobdata_path}/{job.jobid}"
-        wd = f"{self.workdir_path}/{job.jobid}"
-        cmd = ["ssh", self.ssh_arg, f"mkdir -p {jd}"]
-        # logger.debug(' '.join(cmd))
+        cmd = ["ssh", self.ssh_arg, f"mkdir -p {jd}/uploads"]
         try:
             sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
         except sp.CalledProcessError as e:
@@ -581,58 +581,40 @@ class SLURMManager(Manager):
                 )
             else:
                 raise
-        get_input_files = []
-        # Create parameter file
-        param_file_local = f"{settings.TEMP_PATH}/{job.jobid}_parameters.sh"
-        param_file_distant = f"{jd}/parameters.sh"
-        with open(param_file_local, "w") as f:
-            # parameters are a list of key=value (easier for bash sourcing)
-            params, files = job.parameters_to_bash(get_files=True)
-            f.write(params)
-        # Copy parameter file to jobdata_path
-        # cmd = ['scp',
-        #        param_file_local,
-        #        '{}:{}'.format(self.ssh_arg, param_file_distant)]
-        # # logger.debug(' '.join(cmd))
-        # sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
-        get_input_files.append(
-            f"scp {self.ssh_arg_uws}:{param_file_local} {param_file_distant}"
-        )
-        # Copy job description file
-        jdl_fname = job.jdl._get_filename(job.jobname)
-        get_input_files.append(f"scp -p {self.ssh_arg_uws}:{jdl_fname} {jd}")
-        # Copy input files to workdir_path (scp if uploaded from form, or wget if given as a URI)
-        for fname in files["path"]:
-            fname_wd = fname.split("/")[-1]
-            # cmd = ['scp',
-            #        '{}/{}/{}'.format(UPLOADS_PATH, job.jobid, fname),
-            #        '{}:{}/{}'.format(self.ssh_arg, wd, fname)]
-            # # logger.debug(' '.join(cmd))
-            # sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
-            get_input_files.append(
-                f"scp -p {self.ssh_arg_uws}:{fname} {wd}/input_{fname_wd}"
-            )
-        for furl in files["url"]:
-            # fname = furl.split('/')[-1]
-            # cmd = ['ssh', self.ssh_arg,
-            #        'wget -q {} -O {}/{}'.format(furl, wd, fname)]
-            # # logger.debug(' '.join(cmd))
-            # sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
-            get_input_files.append(f"curl -OJ {furl}")
-        # Create sbatch file
-        sbatch_file_local = f"{settings.TEMP_PATH}/{job.jobid}_sbatch.sh"
-        sbatch_file_distant = f"{jd}/sbatch.sh"
-        with open(sbatch_file_local, "w") as f:
-            sbatch = self._make_sbatch(job, get_input_files=get_input_files)
-            f.write("\n".join(sbatch))
-        # Copy sbatch file to jobdata_path
-        cmd = [
-            "scp",
-            sbatch_file_local,
-            f"{self.ssh_arg}:{sbatch_file_distant}",
-        ]
-        # logger.debug(' '.join(cmd))
-        sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
+        # Files sent to jobdata, prepared with their final name in a temporary directory
+        tmp_dir = f"{settings.TEMP_PATH}/{job.jobid}_slurm"
+        try:
+            os.makedirs(tmp_dir, exist_ok=True)
+            get_input_files = []
+            # Create parameter file
+            param_file_local = f"{tmp_dir}/parameters.sh"
+            with open(param_file_local, "w") as f:
+                # parameters are a list of key=value (easier for bash sourcing)
+                params, files = job.parameters_to_bash(get_files=True)
+                f.write(params)
+            # Uploaded input files: sent to jobdata/uploads, then copied to the workdir by the job
+            for fname in files["path"]:
+                fname_up = fname.split("/")[-1]
+                get_input_files.append(
+                    f"cp -p $jd/uploads/{shlex.quote(fname_up)} $wd/{shlex.quote('input_' + fname_up)}"
+                )
+            # Input files given as a URI: downloaded by the job
+            for furl in files["url"]:
+                get_input_files.append(f"curl -OJ {furl}")
+            # Create sbatch file
+            sbatch_file_local = f"{tmp_dir}/sbatch.sh"
+            sbatch_file_distant = f"{jd}/sbatch.sh"
+            with open(sbatch_file_local, "w") as f:
+                sbatch = self._make_sbatch(job, get_input_files=get_input_files)
+                f.write("\n".join(sbatch))
+            # Send the files of the job to jobdata (parameters.sh, job definition, sbatch.sh), then the uploaded input
+            # files to jobdata/uploads (synchronous: the job is submitted once its files are on the cluster)
+            jdl_fname = job.jdl._get_filename(job.jobname)
+            self._send([param_file_local, jdl_fname, sbatch_file_local], f"{jd}/")
+            if files["path"]:
+                self._send(files["path"], f"{jd}/uploads/")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
         # Start job using sbatch
         cmd = ["ssh", self.ssh_arg, f"sbatch {sbatch_file_distant}"]
         # logger.debug(' '.join(cmd))
@@ -643,6 +625,12 @@ class SLURMManager(Manager):
         process_id = re.match("Submitted batch job ([0-9]*).*", process_out).group(1)
         # logger.debug(process_id)
         return process_id
+
+    def _send(self, paths, destination):
+        """Copy local files to a directory of the cluster (scp -p, as SLURM_USER)"""
+        cmd = ["scp", "-p", *paths, f"{self.ssh_arg}:{destination}"]
+        logger.debug(" ".join(cmd))
+        sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
 
     def abort(self, job):
         """Abort job on SLURM server"""

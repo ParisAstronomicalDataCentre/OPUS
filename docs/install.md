@@ -295,9 +295,10 @@ A dedicated account must be defined on the SLURM Work Cluster and declared in th
 must be accessible through SSH by copying the UWS Server SSH public key in the `.ssh/authorized_keys` file on the
 SLURM Work Cluster dedicated account home directory.
 
-The jobs on the cluster also copy their parameters and input files from the UWS Server with `scp`, as the account
-`OPUS_LOCAL_USER` at the host name of `OPUS_BASE_URL`: the SSH public key of the dedicated account must be in the
-`.ssh/authorized_keys` file of this account on the UWS Server.
+The UWS Server sends the files of each job (parameters, job definition, uploaded input files) to the jobdata directory
+of the job on the cluster (`OPUS_SLURM_JOBDATA_PATH`) with `scp`, before submitting it: the cluster does not need to
+connect to the UWS Server with SSH. The jobs only send their phase changes to `OPUS_BASE_URL` with `curl` (HTTP or
+HTTPS), and the UWS Server retrieves their results with `scp`.
 
 The oncompletion plugin can be added to SLURM to send a signal on specific SLURM events (TIMEOUT, PREEMPTED, ...).
 This is done by adding in the dedicated script (e.g. `/usr/local/sbin/slurm_job_completion.sh`) a curl command for
