@@ -11,7 +11,8 @@ OPUS_SERVER_PORT = 8082
 # Output path for nginx.conf
 NGINX_CONF_PATH = f"{APP_PATH}/nginx/nginx.conf"
 
-# Locations of the server, the same for HTTP and HTTPS
+# Locations of the server, the same for HTTP and HTTPS, under the path prefixes of
+# UWS_CLIENT_ENDPOINT and BASE_URL (e.g. /opus_client and /opus_server)
 LOCATIONS = """
         location = /favicon.ico {
             proxy_pass http://opus_client/favicon.ico ;
@@ -24,7 +25,7 @@ LOCATIONS = """
         }
 
         # Opus Client
-        location /opus_client/ {
+        location @CLIENT@/ {
             proxy_pass http://opus_client/;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
@@ -41,7 +42,7 @@ LOCATIONS = """
         }
 
         # Opus Server
-        location /opus_server/ {
+        location @SERVER@/ {
             proxy_pass http://opus_server/;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
@@ -50,13 +51,20 @@ LOCATIONS = """
         }
 
         location / {
-            return 301 /opus_client/;
+            return 301 @CLIENT@/;
         }
 """
 
 
 def nginx_config(settings):
     """Content of nginx.conf, HTTPS is served once the certificate files of the settings exist"""
+    client, server = settings.CLIENT_ROOT_PATH, settings.SERVER_ROOT_PATH
+    if not client or not server or client == server:
+        raise ValueError(
+            "nginx serves the client and the server under distinct path prefixes, given by UWS_CLIENT_ENDPOINT "
+            f"and BASE_URL (e.g. /opus_client and /opus_server), got: '{client}' and '{server}'"
+        )
+    locations = LOCATIONS.replace("@CLIENT@", client).replace("@SERVER@", server)
     logs_dir = f"{settings.VAR_PATH}/logs"
     # pid file and temp dirs, so that nginx does not need root to write in its default paths
     nginx_dir = f"{settings.VAR_PATH}/nginx"
@@ -85,7 +93,7 @@ def nginx_config(settings):
         server_name {server_name};
         ssl_certificate {cert};
         ssl_certificate_key {key};
-{LOCATIONS}    }}
+{locations}    }}
 """
     else:
         if cert or settings.BASE_URL.startswith("https:"):
@@ -94,7 +102,7 @@ def nginx_config(settings):
 
         listen 80;
         server_name {server_name};
-{acme}{LOCATIONS}    }}
+{acme}{locations}    }}
 """
     return f"""pid       {nginx_dir}/nginx.pid;
 error_log {logs_dir}/nginx_error.log;

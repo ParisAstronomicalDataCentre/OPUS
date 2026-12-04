@@ -16,6 +16,7 @@ import threading
 import traceback
 from email.mime.text import MIMEText
 from subprocess import CalledProcessError
+from urllib.parse import urljoin
 
 import requests
 from blinker import signal
@@ -389,9 +390,8 @@ def home():
     logger.info("  Python sys.exec_prefix: " + sys.exec_prefix)
     resp_status_code = 0
     try:
-        client_url = settings.UWS_CLIENT_ENDPOINT
-        if "http" not in client_url:
-            client_url = settings.BASE_URL + settings.UWS_CLIENT_ENDPOINT
+        # UWS_CLIENT_ENDPOINT is a URL, or a path on the host of BASE_URL (e.g. /opus_client)
+        client_url = urljoin(settings.BASE_URL, settings.UWS_CLIENT_ENDPOINT)
         resp = requests.get(client_url)
         resp_status_code = resp.status_code
     except Exception as e:

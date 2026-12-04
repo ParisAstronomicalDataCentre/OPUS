@@ -13,6 +13,7 @@ Dicts and lists are given as JSON in environment variables and .env.
 
 import os
 import warnings
+from urllib.parse import urlparse
 from collections.abc import Callable
 
 from pydantic import Field, ImportString, SecretStr, field_validator, model_validator
@@ -118,6 +119,17 @@ class CommonSettings(BaseSettings):
                     stacklevel=2,
                 )
         return self
+
+    @property
+    def SERVER_ROOT_PATH(self) -> str:
+        """Path prefix of the server behind the reverse proxy, from BASE_URL (e.g. /opus_server, or '')"""
+        return urlparse(self.BASE_URL).path.rstrip("/")
+
+    @property
+    def CLIENT_ROOT_PATH(self) -> str:
+        """Path prefix of the client behind the reverse proxy, from UWS_CLIENT_ENDPOINT, a URL or a path
+        (e.g. /opus_client, or '')"""
+        return urlparse(self.UWS_CLIENT_ENDPOINT).path.rstrip("/")
 
     def new_token(self, context=None):
         # context is given by SQLAlchemy when used as a column default

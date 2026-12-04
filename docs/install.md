@@ -84,11 +84,15 @@ the client is then available at http://localhost:8080.
 
 ### Run behind nginx
 
-nginx gives access to the server and the client on the same port, under `/opus_server` and `/opus_client`. The URLs
-have to be set accordingly in `.env`, e.g.:
+nginx gives access to the server and the client on the same port, under the path prefixes of the URLs set in `.env`,
+e.g. `/opus_server` and `/opus_client`:
 
     OPUS_BASE_URL=http://localhost/opus_server
     OPUS_UWS_CLIENT_ENDPOINT=http://localhost/opus_client
+
+`OPUS_UWS_CLIENT_ENDPOINT` can also be a path on the host of `OPUS_BASE_URL` (e.g. `/client`). The prefixes are used
+both in the nginx configuration and by the server and client to build their links, so they are only set in `.env`
+(the nginx configuration has to be generated again after a change).
 
 Then generate the nginx configuration (`nginx/nginx.conf`, from the settings), and start the server, the client and
 nginx:

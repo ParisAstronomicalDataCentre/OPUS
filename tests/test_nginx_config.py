@@ -23,9 +23,10 @@ def tls_files(tmp_path):
     return cert, key
 
 
-def config(cert="", key=""):
+def config(cert="", key="", client="https://opus.example.org/opus_client"):
     return generate_nginx_config.nginx_config(CommonSettings(
-        BASE_URL="https://opus.example.org/opus_server", VAR_PATH="/var/opt/opus", TLS_CERT_FILE=str(cert), TLS_KEY_FILE=str(key),
+        BASE_URL="https://opus.example.org/opus_server", UWS_CLIENT_ENDPOINT=client,
+        VAR_PATH="/var/opt/opus", TLS_CERT_FILE=str(cert), TLS_KEY_FILE=str(key),
     ))
 
 
@@ -61,3 +62,17 @@ def test_https_once_certificate_exists(tls_files):
     assert f"ssl_certificate_key {key};" in https
     assert "location /opus_client/" in https
     assert "proxy_set_header X-Forwarded-Proto $scheme;" in https
+
+
+def test_locations_from_settings():
+    """The path prefixes come from UWS_CLIENT_ENDPOINT (a URL or a path) and BASE_URL"""
+    conf = config(client="/client")
+    assert "location /client/ {" in conf
+    assert "return 301 /client/;" in conf
+    assert "location /opus_server/ {" in conf
+    assert "opus_client/ {" not in conf
+
+
+def test_locations_need_prefixes():
+    with pytest.raises(ValueError, match="distinct path prefixes"):
+        config(client="http://localhost:8080")

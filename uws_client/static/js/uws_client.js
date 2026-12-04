@@ -27,7 +27,9 @@ var uws_client = (function($) {
     var server_endpoint_jobs = '/uws';
     var server_endpoint_jdl = '/jdl/<jobname>/json';
     var server_endpoint_results = '/store';
-    var client_endpoint = '/opus_client';
+    // Base URL of the client, set by initClient() from OPUS_UWS_CLIENT_ENDPOINT
+    // (passed to every page in the #client_endpoint element of skeleton.html)
+    var client_endpoint = '';
     var client_endpoint_jdl = '/jdl';
     var client_endpoint_jobs = '/jobs';
     var client_endpoint_job_edit = '/job_edit';
@@ -2028,7 +2030,7 @@ var uws_client = (function($) {
         displaySingleJob: displaySingleJob,
         displayParamForm: displayParamForm,
         displayParamFormInput: displayParamFormInput,
-        client_endpoint: client_endpoint,
+        get client_endpoint() { return client_endpoint; },
         client_endpoint_jdl: client_endpoint_jdl,
         client_endpoint_jobs: client_endpoint_jobs,
         client_endpoint_job_edit: client_endpoint_job_edit,
