@@ -752,7 +752,7 @@ var uws_client = (function($) {
             $('#id_'+pname).parent().append('\
                 <span class="input-group-btn">\
                     <button id="button_'+pname+'" class="btn btn-outline-secondary" type="button" title="Give a file, or a URL (or an identifier of the entity store)">\
-                        File <span class="bi bi-arrow-left-right"></span> URL\
+                        File <span class="bi bi-arrow-left-right"></span> URL/ID\
                     </button>\
                 </span>');
             $('#button_'+pname).click( function() {
