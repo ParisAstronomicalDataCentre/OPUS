@@ -54,7 +54,8 @@ parameter. Fill the form:
 
 * the **parameters** of the job (default values are given),
 * the **input files** expected by the job, if any: upload a file, or give its URL or its identifier in OPUS (e.g. a
-  result of a previous job),
+  result of a previous job); if the job definition gives a URL template (shown under the field, with `$ID`), an
+  identifier is replaced in it to get the file,
 * the **control parameters**: a label for the job (`runId`), which helps finding it in the job list, and the
   execution duration, destruction date... (optional).
 

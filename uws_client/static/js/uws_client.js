@@ -757,13 +757,20 @@ var uws_client = (function($) {
                 </span>');
             $('#button_'+pname).click( function() {
                 if ($('#id_'+pname).attr('type') == 'file') {
-                    // text (not url): a URL, or an identifier of the entity store (checked by the server)
+                    // text (not url): a URL, or an identifier of the entity (checked in store by the server)
                     $('#id_'+pname).attr('type', 'text');
-                    $('#id_'+pname).attr('placeholder', 'URL, or identifier of the entity store');
+                    $('#id_'+pname).attr('placeholder', 'URL, or identifier of the entity');
                 } else {
                     $('#id_'+pname).attr('type', 'file');
                 };
             });
+        };
+        // URL template of the job definition (url with $ID): an identifier given as value is replaced in it by the
+        // server, shown under the field
+        if (p.url && /^https?:\/\//.test(p.url)) {
+            $('<small class="form-text d-block"></small>')
+                .append('An identifier gives the URL ', $('<code></code>').text(p.url))
+                .appendTo('#div_'+pname);
         };
         if ((p.datatype.indexOf('long') > -1)
             || (p.datatype.indexOf('int') > -1)
