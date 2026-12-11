@@ -6,6 +6,7 @@ Unit tests for the UWS client (Flask test client), with a simulated Identity Pro
 UWS server running in a thread for the requests sent by the client (live_server fixture)
 """
 
+import io
 import json
 import re
 import time
@@ -435,6 +436,24 @@ class TestProxy:
         listed = client.get("/proxy/uws/test_", query_string="PHASE=COMPLETED&PHASE=ARCHIVED").get_data(as_text=True)
         assert "repeated-phase" not in listed
 
+    def test_several_files(self, client, local_user, monkeypatch):
+        """All the files of an input of several files are sent to the server"""
+        password_login(client, local_user)
+        sent = {}
+
+        def fake_post(url, **kwargs):
+            sent.update(url=url, **kwargs)
+            response = c.requests.Response()
+            response.status_code = 200
+            response._content = b""
+            response._content_consumed = True
+            return response
+
+        monkeypatch.setattr(c.requests, "post", fake_post)
+        data = {"text": "x", "input": [(io.BytesIO(b"A"), "a.txt"), (io.BytesIO(b"B"), "b.txt")]}
+        client.post("/proxy/uws/test_files", data=data, content_type="multipart/form-data")
+        assert [(name, f[0]) for name, f in sent["files"]] == [("input", "a.txt"), ("input", "b.txt")]
+
     def test_head(self, client, local_user, live_server):
         """HEAD: status of a GET without its content (used to check a result file before its download)"""
         password_login(client, local_user)
@@ -610,6 +629,17 @@ class TestPreferences:
         # not for the other users
         password_login(client, local_user)
         assert "differ from the settings" not in client.get("/").get_data(as_text=True)
+
+    def test_ssh_key(self, client, monkeypatch):
+        """SLURM manager: public SSH key of the server shown, to add to authorized_keys on the cluster"""
+        login = {"email": c.settings.ADMIN_NAME, "password": c.settings.ADMIN_DEFAULT_PW.get_secret_value()}
+        client.post("/accounts/login", data=login)
+        assert "<h4 class=\"mt-4\">SSH key of the server" not in client.get("/admin/preferences").get_data(as_text=True)
+        key = {"manager": "SLURM", "public_key": "ssh-ed25519 AAAA opus@test", "user": "vouws", "host": "cluster"}
+        monkeypatch.setattr(c, "server_ssh_key", lambda: key)
+        page = client.get("/admin/preferences").get_data(as_text=True)
+        assert "<h4 class=\"mt-4\">SSH key of the server" in page and "~vouws/.ssh/authorized_keys" in page
+        assert "echo 'ssh-ed25519 AAAA opus@test' &gt;&gt; ~/.ssh/authorized_keys" in page
 
     def test_defaults_and_saved_values(self, monkeypatch):
         with c.app.test_request_context():

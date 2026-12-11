@@ -198,7 +198,11 @@ class JDLFile:
                 # TODO: do a getall for all options
                 pisfile = post.get("used_isfile_" + str(iused), "")
                 purl = post.get("used_url_" + str(iused), "")
-                if pisfile == "File":
+                # File: given by upload, URL or identifier, with an optional URL template for the identifiers
+                # (default file://$ID: identifiers of the entity store only); value: given as is to the job (no url)
+                if pisfile == "value":
+                    purl = ""
+                elif not purl.startswith(("http://", "https://")):
                     purl = "file://$ID"
                 used[pname] = {
                     "content_type": ptype,  # ', '.join(ptype),

@@ -124,6 +124,22 @@ def get_filename_from_cd(cd):
     return fname[0]
 
 
+def is_multiple_input(pdef):
+    """True if the input (used entity of the JDL) is a list of files: a file input (url given) with a multiplicity
+    of * or more than 1 (an empty multiplicity means one file)"""
+    multiplicity = str(pdef.get("multiplicity") or "").strip()
+    return bool(pdef.get("url")) and (multiplicity == "*" or (multiplicity.isdigit() and int(multiplicity) > 1))
+
+
+def unique_file_name(directory, file_name):
+    """File name that does not exist yet in directory (prefixed by a number if needed)"""
+    name, i = file_name, 1
+    while os.path.exists(os.path.join(directory, name)):
+        name = f"{i}_{file_name}"
+        i += 1
+    return name
+
+
 # ---------
 # User class
 
@@ -361,6 +377,92 @@ class Job:
     # Method to get job attributes from storage or POST
     # ----------
 
+    def _upload_input(self, pname, f, job_upload_dir, content_type):
+        """Save a file uploaded for the input pname, register it in the entity store
+
+        Returns: entity, path of the file"""
+        os.makedirs(job_upload_dir, exist_ok=True)
+        file_name = unique_file_name(job_upload_dir, f.filename)
+        f.save(os.path.join(job_upload_dir, file_name))
+        logger.info(f"Input '{pname}' is a file from the form and was uploaded as {file_name}")
+        # Add in Used table, check if file already exists in entity store (hash + ID in name or jobid)
+        entity = self.storage.register_entity(
+            file_name=file_name,
+            file_dir=job_upload_dir,
+            used_jobid=self.jobid,
+            used_role=pname,
+            owner=self.user.name,
+            owner_token=self.user.token,
+            content_type=content_type,
+        )
+        return entity, f"{job_upload_dir}/{file_name}"
+
+    def _get_input(self, pname, value, url_jdl, job_upload_dir, content_type):
+        """Get the file of the input pname given as value: an identifier of the entity store, a URL, or an
+        identifier used with the URL template of the JDL (url_jdl)
+
+        Returns: entity, path of the file; None if the value is given as is to the job (no url in the JDL)"""
+        # Input is an identifier in the entity store
+        store_url = f"{settings.BASE_URL}/store?ID="
+        store_url_proxy = f"{settings.UWS_CLIENT_ENDPOINT}/proxy/store?ID="
+        in_store = True  # value given as the URL of the entity store of this server
+        if store_url in value:
+            entity_id = value.split(store_url)[1]
+        elif store_url_proxy in value:
+            entity_id = value.split(store_url_proxy)[1]
+        else:
+            entity_id = value
+            in_store = False
+        entity = self.storage.get_entity(entity_id, silent=True)
+        if entity:
+            self.storage.add_used(entity_id, self.jobid, role=pname, owner=self.user.name)
+            path = f"{entity.get('file_dir')}/{entity.get('file_name')}"
+            logger.info(f"Input '{pname}' found in the entity store with ID={entity_id}: {path}")
+            return entity, path
+        if in_store:
+            raise InvalidInputError(f"Input '{pname}': result {entity_id} not found in the entity store")
+        # Input is a URL
+        if not value:
+            raise InvalidInputError(
+                f"Input '{pname}' is required: give a file, an identifier of the entity store, or a URL"
+            )
+        if any(value.startswith(s) for s in ["http://", "https://"]):
+            furl = value
+        elif url_jdl and any(url_jdl.startswith(s) for s in ["http://", "https://"]):
+            # take URL given in JDL, and replace $ID
+            furl = url_jdl.replace("$ID", value)
+        elif not url_jdl:
+            return None
+        else:
+            raise InvalidInputError(f"Input '{pname}': '{value}' is not an identifier of the entity store, nor a URL")
+        # try to upload file from URL
+        try:
+            r = requests.get(furl, allow_redirects=True, timeout=60)
+        except requests.exceptions.RequestException as e:
+            logger.warning(f"Cannot upload URL for input '{pname}': {furl}\n{e}")
+            raise InvalidInputError(f"Input '{pname}': cannot get {furl} ({type(e).__name__})") from e
+        if r.status_code != 200:
+            raise InvalidInputError(f"Input '{pname}': cannot get {furl} (HTTP {r.status_code})")
+        # file name given by the server, else the end of the URL path
+        file_name = get_filename_from_cd(r.headers.get("content-disposition"))
+        file_name = os.path.basename(file_name or urllib.parse.urlparse(furl).path) or pname
+        os.makedirs(job_upload_dir, exist_ok=True)
+        file_name = unique_file_name(job_upload_dir, file_name)
+        with open(os.path.join(job_upload_dir, file_name), "wb") as f:
+            f.write(r.content)
+        entity = self.storage.register_entity(
+            file_name=file_name,
+            file_dir=job_upload_dir,
+            used_jobid=self.jobid,
+            used_role=pname,
+            owner=self.user.name,
+            owner_token=self.user.token,
+            content_type=content_type,
+        )
+        logger.info(f"Input '{pname}' is given as a URL and was uploaded: {furl}")
+        # Parameter value is converted to the file name on server (uploaded in job_upload_dir)
+        return entity, f"{job_upload_dir}/{file_name}"
+
     def set_from_post(self, post, files):
         """Set attributes and parameters from POST"""
         logger.info(
@@ -408,134 +510,56 @@ class Job:
         job_upload_dir = os.path.join(settings.UPLOADS_PATH, self.jobid)
 
         # Search input/used entities as defined in JDL
-        for pname in self.jdl.content.get("used", {}):
+        for pname, pdef in self.jdl.content.get("used", {}).items():
+            content_type = pdef.get("content_type", None)
+            url_jdl = pdef.get("url", None)
+            multiple = is_multiple_input(pdef)
 
-            entity = {}
-            content_type = self.jdl.content["used"][pname].get("content_type", None)
-            url_jdl = self.jdl.content["used"][pname].get("url", None)
-
-            # TODO: identify and store array of values
-
-            # 1/ Input is a file from the form (so an entity)
-            if pname in list(files.keys()):
-                post_p = post.pop(pname)  # pop pname as the case is treated
-                f = files[pname]
-                if not os.path.isdir(job_upload_dir):
-                    os.makedirs(job_upload_dir)
-                f.save(os.path.join(job_upload_dir, f.filename))
-                logger.info(
-                    f"Input '{pname}' is a file from the form and was uploaded as {f.filename}"
-                )
-                # Add in Used table, check if file already exists in entity store (hash + ID in name or jobid) and
-                entity = self.storage.register_entity(
-                    file_name=f.filename,
-                    file_dir=job_upload_dir,
-                    used_jobid=self.jobid,
-                    used_role=pname,
-                    owner=self.user.name,
-                    owner_token=self.user.token,
-                    content_type=content_type,
-                )
-                # Input value is set to the filename (in the upload dir for the job)
-                value = f"file://{job_upload_dir}/{f.filename}"
-                # url = ARCHIVE_URL.format(ID=entity['entity_id'])
-                # if url.startswith('/'):
-                #     url = '{}{}'.format(BASE_URL, url)
-                # value = url
+            # 1/ Input is a file from the form (so an entity), several files for a multiple input
+            uploads = files.getall(pname) if hasattr(files, "getall") else ([files[pname]] if pname in files else [])
+            if uploads:
+                post.pop(pname, None)  # pop pname as the case is treated
+                if not multiple:
+                    uploads = uploads[-1:]
+                inputs = [self._upload_input(pname, f, job_upload_dir, content_type) for f in uploads]
             else:
-
-                # 2/ Input is a value
+                # 2/ Input is a value (identifier or URL), or a list of values for a multiple input
                 if pname in post:
-                    # Get value from post
                     value = post.pop(pname)
-                    logger.info(
-                        f"Input '{pname}' is a value set from form (identifier or URL): {value}"
-                    )
+                    logger.info(f"Input '{pname}' is a value set from form (identifier or URL): {value}")
                 else:
-                    # Set value to its default
-                    value = self.jdl.content["used"][pname]["default"]
-                    logger.info(
-                        f"Input '{pname}' is a value set by default (identifier or URL): {value}"
+                    value = pdef["default"]
+                    logger.info(f"Input '{pname}' is a value set by default (identifier or URL): {value}")
+                items = value.replace(",", " ").split() if multiple else [value]
+                if multiple and not items:
+                    raise InvalidInputError(
+                        f"Input '{pname}' is required: give files, identifiers of the entity store, or URLs"
                     )
+                inputs = [
+                    self._get_input(pname, item, url_jdl, job_upload_dir, content_type) for item in items
+                ]
+                if not multiple and inputs[0] is None:
+                    # value or identifier(s) without access URL in JDL: given as is to the job
+                    self.parameters[pname] = {"value": value, "byref": False, "entity_id": None}
+                    logger.info(f"Input '{pname}' is kept as a value: {value}")
+                    continue
 
-                # 3/ Input is given as an Archive relative path (see ARCHIVE and Archive settings)
-                # TODO
-
-                # 4/ Input is an identifier in the entity store
-                store_url = f"{settings.BASE_URL}/store?ID="
-                store_url_proxy = f"{settings.UWS_CLIENT_ENDPOINT}/proxy/store?ID="
-                in_store = True  # value given as the URL of the entity store of this server
-                if store_url in value:
-                    entity_id = value.split(store_url)[1]
-                elif store_url_proxy in value:
-                    entity_id = value.split(store_url_proxy)[1]
-                else:
-                    entity_id = value
-                    in_store = False
-                entity = self.storage.get_entity(entity_id, silent=True)
-                if entity:
-                    # convert value to file dir+name in store
-                    value = f"file://{entity.get('file_dir')}/{entity.get('file_name')}"
-                    self.storage.add_used(entity_id, self.jobid, role=pname, owner=self.user.name)
-                    logger.info(
-                        f"Input '{pname}' found in the entity store with ID={entity_id}: {value}"
-                    )
-
-                elif in_store:
-                    raise InvalidInputError(f"Input '{pname}': result {entity_id} not found in the entity store")
-                else:
-                    # 5/ Input is a URL
-                    if not value:
-                        raise InvalidInputError(
-                            f"Input '{pname}' is required: give a file, an identifier of the entity store, or a URL"
-                        )
-                    furl = ""
-                    if any(value.startswith(s) for s in ["http://", "https://"]):
-                        furl = value
-                    elif url_jdl and any(url_jdl.startswith(s) for s in ["http://", "https://"]):
-                        # take URL given in JDL, and replace $ID
-                        furl = url_jdl.replace("$ID", value)
-                    elif not url_jdl:
-                        # value or identifier(s) without access URL in JDL: given as is to the job
-                        self.parameters[pname] = {"value": value, "byref": False, "entity_id": None}
-                        logger.info(f"Input '{pname}' is kept as a value: {value}")
-                        continue
-                    else:
-                        raise InvalidInputError(
-                            f"Input '{pname}': '{value}' is not an identifier of the entity store, nor a URL"
-                        )
-                    # try to upload file from URL
-                    try:
-                        r = requests.get(furl, allow_redirects=True, timeout=60)
-                    except requests.exceptions.RequestException as e:
-                        logger.warning(f"Cannot upload URL for input '{pname}': {furl}\n{e}")
-                        raise InvalidInputError(f"Input '{pname}': cannot get {furl} ({type(e).__name__})") from e
-                    if r.status_code != 200:
-                        raise InvalidInputError(f"Input '{pname}': cannot get {furl} (HTTP {r.status_code})")
-                    cd = r.headers.get("content-disposition")
-                    filename = get_filename_from_cd(cd)
-                    if not os.path.isdir(job_upload_dir):
-                        os.makedirs(job_upload_dir)
-                    with open(os.path.join(job_upload_dir, filename), "wb") as f:
-                        f.write(r.content)
-                    entity = self.storage.register_entity(
-                        file_name=filename,
-                        file_dir=job_upload_dir,
-                        used_jobid=self.jobid,
-                        used_role=pname,
-                        owner=self.user.name,
-                        owner_token=self.user.token,
-                        content_type=content_type,
-                    )
-                    # Parameter value is converted to the file name on server (uploaded in job_upload_dir)
-                    value = f"file://{job_upload_dir}/{filename}"
-                    logger.info(f"Input '{pname}' is given as a URL and was uploaded: {furl}")
             # Add Input entity to UWS parameters
-            self.parameters[pname] = {
-                "value": value,
-                "byref": True,
-                "entity_id": entity.get("entity_id", None),
-            }
+            if multiple:
+                max_files = pdef.get("multiplicity", "")
+                if max_files.isdigit() and len(inputs) > int(max_files):
+                    raise InvalidInputError(f"Input '{pname}': {len(inputs)} files given, {max_files} at most")
+                # list of the identifiers of the entities (see parameters_to_bash)
+                value = " ".join(entity["entity_id"] for entity, path in inputs)
+                check_parameter_length(pname, value)
+                self.parameters[pname] = {"value": value, "byref": True, "entity_id": None}
+            else:
+                entity, path = inputs[0]
+                self.parameters[pname] = {
+                    "value": f"file://{path}",
+                    "byref": True,
+                    "entity_id": entity.get("entity_id", None),
+                }
 
         # Search JDL defined parameters in POST
         for pname in self.jdl.content.get("parameters", {}):
@@ -619,36 +643,67 @@ class Job:
         """
         self.jdl.read(self.jobname)
         params = ["# Required parameters"]
-        files = {"url": [], "path": []}
+        # files to get: URLs (downloaded in the working directory), paths on the server with their names in the
+        # working directory (unique names, input_<file name>)
+        files = {"url": [], "path": [], "name": []}
+        used = self.jdl.content.get("used", {})
+
+        def local_file(path, entity_id=None, no_space=False):
+            """Add a file of the server to files, return its name in the working directory: <entity_id>_<file name>
+            for an entity of the store (as the files downloaded from the store, unique and traceable), else
+            input_<file name>"""
+            base = path.split("/")[-1]
+            if no_space:
+                base = re.sub(r"\s+", "_", base)
+            prefix = f"{entity_id}_" if entity_id else "input_"
+            name = base if base.startswith(prefix) and entity_id else prefix + base
+            unique, i = name, 1
+            root, ext = os.path.splitext(name)
+            while unique in files["name"]:
+                # (same file given twice, or same name without entity): <name>_1.<ext>
+                unique = f"{root}_{i}{ext}"
+                i += 1
+            name = unique
+            files["path"].append(path)
+            files["name"].append(name)
+            return name
+
+        def file_value(pvalue, entity_id=None):
+            """Convert the value of a file input (URL or file:// path) to the file name in the working directory"""
+            # Test if file is given as a URI, prefixed by http*
+            if any(s in pvalue for s in ["http://", "https://"]):
+                files["url"].append(pvalue)
+                return pvalue.split("/")[-1]
+            # Test if file was uploaded from the form, and given the "file://" prefix (see self.set_from_post())
+            if "file://" in pvalue:
+                return local_file(pvalue.split("file://")[-1], entity_id=entity_id)
+            return pvalue
+
         # Job parameters
         for pname, pdict in self.parameters.items():
             pvalue = pdict["value"]
             if get_files:
-                # Prepare file upload and convert param value for files
-                # Test if file is given as a URI, prefixed by http*
-                if any(s in pvalue for s in ["http://", "https://"]):
-                    files["url"].append(pvalue)
-                    pvalue = pvalue.split('/')[-1]
-                # Test if file was uploaded from the form, and given the "file://" prefix (see self.set_from_post())
-                elif "file://" in pvalue:
-                    fname = pvalue.split('file://')[-1]
-                    files["path"].append(fname)
-                    pvalue = f"input_{fname.split('/')[-1]}"
+                if pname in used and is_multiple_input(used[pname]) and pdict.get("byref"):
+                    # list of identifiers of the entity store (see self.set_from_post()): space-separated file names
+                    names = []
+                    for eid in pvalue.split():
+                        entity = self.storage.get_entity(eid, silent=True)
+                        if not entity:
+                            raise InvalidInputError(f"Input '{pname}': {eid} not found in the entity store")
+                        path = f"{entity['file_dir']}/{entity['file_name']}"
+                        names.append(local_file(path, entity_id=eid, no_space=True))
+                    pvalue = " ".join(names)
+                else:
+                    entity_id = pdict.get("entity_id")
+                    pvalue = file_value(pvalue, entity_id=entity_id if entity_id not in ("", "0") else None)
             params.append(pname + '="' + pvalue + '"')
         # Used
         params.append("# Used")
-        for pname, pdict in self.jdl.content.get("used", {}).items():
+        for pname, pdict in used.items():
             if pname not in self.parameters:
                 pvalue = pdict["default"]
                 if get_files:
-                    if any(s in pvalue for s in ["http://", "https://"]):
-                        files["url"].append(pvalue)
-                        pvalue = pvalue.split('/')[-1]
-                    # Test if file was uploaded from the form, and given the "file://" prefix (see self.set_from_post())
-                    if "file://" in pvalue:
-                        fname = pvalue.split('file://')[-1]
-                        files["path"].append(fname)
-                        pvalue = f"input_{fname.split('/')[-1]}"
+                    pvalue = file_value(pvalue)
                 params.append(pname + '="' + pvalue + '"')
         # Results
         params.append("# Results")

@@ -152,7 +152,9 @@ the logs.
 | LOCAL_WORKDIR_PATH    | Working directory for local execution                                                                            |
 | BATCH_SHELL           | Shell running the batch script of the jobs (default: `/bin/bash -l`). The login shell (`-l`) reads the profile of the user (e.g. PATH, conda, modules used by the job scripts), which may take up to a second at each job start: use `/bin/bash` if the job scripts do not need it. |
 | SLURM_URL             | URL of SLURM Work cluster                                                                                        |
-| SLURM_USER            | Account on SLURM Work cluster                                                                                    |
+| SLURM_USER            | Account on SLURM Work cluster (the public SSH key of OPUS has to be in its `.ssh/authorized_keys`)              |
+| SLURM_KEYGEN          | `true`: OPUS creates and uses its own SSH key in `SLURM_SSH_PATH` (public key shown on the Client Preferences page), `false` (default): key of the account running OPUS (`~/.ssh`) |
+| SLURM_SSH_CONFIG      | ssh config file for special cases (port, ProxyJump...), passed to ssh and scp with `-F` (default: none)         |
 | SLURM_MAIL_USER       | Email for account on SLURM Work cluster                                                                          |
 | SLURM_SCRIPTS_PATH    | Path for scripts on SLURM Work cluster                                                                           |
 | SLURM_JOBDATA_PATH    | Path for job internal files on SLURM Work cluster                                                                |
@@ -179,6 +181,7 @@ The various path defined are build from VAR_PATH by default.
 | RESULTS_PATH | Path of results for each job                                                |
 | UPLOADS_PATH | Path of uploaded files for each job                                         |
 | TEMP_PATH    | Path for e.g. SLURM sbatch files created by SLURMManager                    |
+| SLURM_SSH_PATH | SSH key of OPUS for the SLURM manager (created at start with `SLURM_KEYGEN`), and `known_hosts` of the cluster |
 
 
 UWS Client settings

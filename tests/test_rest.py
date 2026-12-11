@@ -23,7 +23,7 @@ from test_jobs import (  # noqa: F401 (server fixture)
     server,
     wait,
 )
-from uws_server import storage
+from uws_server import managers, storage
 from uws_server.settings import settings
 
 ADMIN = (settings.ADMIN_NAME, settings.ADMIN_TOKEN.get_secret_value())
@@ -51,6 +51,22 @@ class TestManager:
         assert parameters["slurm_partition"]["default"] == "short"
         assert parameters["slurm_account"]["default"] is None  # default of the account on the cluster
         assert parameters["slurm_account"]["description"]
+
+
+    def test_ssh_key(self, live_server, monkeypatch, tmp_path):
+        """Public SSH key of OPUS (SLURM manager), for the administrator only"""
+        url = f"{live_server}/manager/ssh_key"
+        assert requests.get(url, auth=ADMIN).json() == {"manager": settings.MANAGER, "public_key": None}
+        monkeypatch.setattr(settings, "MANAGER", "SLURM")
+        monkeypatch.setattr(managers, "ensure_ssh_key", lambda: None)
+        monkeypatch.setattr(managers, "ssh_public_key", lambda: "ssh-ed25519 AAAA opus@test")
+        # key of the account running OPUS (default): not shown
+        assert requests.get(url, auth=ADMIN).json()["public_key"] is None
+        monkeypatch.setattr(settings, "SLURM_KEYGEN", True)
+        assert requests.get(url, auth=AUTH).status_code == 403
+        key = requests.get(url, auth=ADMIN).json()
+        assert key == {"manager": "SLURM", "public_key": "ssh-ed25519 AAAA opus@test",
+                       "user": settings.SLURM_USER, "host": settings.SLURM_URL}
 
 
 class TestScim:

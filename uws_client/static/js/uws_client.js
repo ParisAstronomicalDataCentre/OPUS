@@ -737,6 +737,28 @@ var uws_client = (function($) {
             $(container).append(row);
         };
     };
+    // An input of the job (used entity) is a file, given by upload, URL or identifier, when its definition has a
+    // url (file://$ID, or a URL template with $ID); without url, it is a value given as is to the job
+    var isFileInput = function(p){
+        return p.datatype == 'file' || !!p.url;
+    };
+    // Input of several files: a file input with a multiplicity of * or more than 1 (see the server)
+    var isMultipleInput = function(p){
+        var m = String(p.multiplicity || '').trim();
+        return isFileInput(p) && (m == '*' || (/^\d+$/.test(m) && parseInt(m) > 1));
+    };
+    // File input: upload a file ('file'), or give a URL or an identifier ('text')
+    var setFileInputMode = function(pname, mode){
+        $('#id_'+pname).attr('type', mode);
+        if (mode == 'text') {
+            // text (not url): a URL, or an identifier (in the entity store, or used with the URL template)
+            var several = $('#id_'+pname).prop('multiple');
+            $('#id_'+pname).attr('placeholder', several
+                ? 'URLs, or identifiers of the entities (separated by spaces or commas)'
+                : 'URL, or identifier of the entity');
+        };
+        $('#div_'+pname+' .url-template').toggle(mode == 'text');
+    };
     var displayParamFormInputType = function(pname, p){
         if (p.widget == 'textarea') {
             // long text (e.g. query of a TAP job)
@@ -746,31 +768,29 @@ var uws_client = (function($) {
             input.replaceWith(textarea);
             return;
         };
-        if (p.datatype == 'file'  || p.url == 'file://$ID') {
+        if (isFileInput(p)) {
             $('#id_'+pname).attr('type', 'file');
+            if (isMultipleInput(p)) {
+                // several files can be selected (the attribute is ignored in URL/ID mode)
+                $('#id_'+pname).prop('multiple', true);
+            };
             $('#id_'+pname).wrap('<div class="input-group"></div>');
             $('#id_'+pname).parent().append('\
                 <span class="input-group-btn">\
-                    <button id="button_'+pname+'" class="btn btn-outline-secondary" type="button" title="Give a file, or a URL (or an identifier of the entity store)">\
+                    <button id="button_'+pname+'" class="btn btn-outline-secondary" type="button" title="Give a file, or a URL, or an identifier">\
                         File <span class="bi bi-arrow-left-right"></span> URL/ID\
                     </button>\
                 </span>');
+            // URL template of the job definition (url with $ID): an identifier that is not in the entity store is
+            // replaced in it by the server, shown under the field in URL/ID mode
+            if (/^https?:\/\//.test(p.url)) {
+                $('<small class="form-text url-template" style="display:none"></small>')
+                    .append('URL used with identifiers: ', $('<code></code>').text(p.url))
+                    .appendTo('#div_'+pname);
+            };
             $('#button_'+pname).click( function() {
-                if ($('#id_'+pname).attr('type') == 'file') {
-                    // text (not url): a URL, or an identifier of the entity (checked in store by the server)
-                    $('#id_'+pname).attr('type', 'text');
-                    $('#id_'+pname).attr('placeholder', 'URL, or identifier of the entity');
-                } else {
-                    $('#id_'+pname).attr('type', 'file');
-                };
+                setFileInputMode(pname, $('#id_'+pname).attr('type') == 'file' ? 'text' : 'file');
             });
-        };
-        // URL template of the job definition (url with $ID): an identifier given as value is replaced in it by the
-        // server, shown under the field
-        if (p.url && /^https?:\/\//.test(p.url)) {
-            $('<small class="form-text d-block"></small>')
-                .append('An identifier gives the URL ', $('<code></code>').text(p.url))
-                .appendTo('#div_'+pname);
         };
         if ((p.datatype.indexOf('long') > -1)
             || (p.datatype.indexOf('int') > -1)
@@ -866,7 +886,7 @@ var uws_client = (function($) {
                 $('#id_' + pname).attr('value', pvalue);
                 // If type=file, and a value is given (URL, or identifier of the entity store), then switch type to text
                 if ($('#id_'+pname).attr('type') == 'file' && pvalue) {
-                    $('#id_'+pname).attr('type', 'text');
+                    setFileInputMode(pname, 'text');
                 };
             };
         };
@@ -934,7 +954,7 @@ var uws_client = (function($) {
             if ($.inArray(pname, Object.keys(jdl.parameters)) == -1) {
                 var p = jdl.used[pname];
                 displayParamFormInput(pname, p);
-                if (p.url != 'file://$ID') {
+                if (!isFileInput(p)) {
                     $('#id_'+pname).wrap('<div class="input-group"></div>');
                     // Add Update buttons (possible to update params when pĥase is PENDING in UWS 1.0 - but not yet implemented)
                     $('#id_'+pname).parent().append('<span class="input-group-btn"><button id="button_'+pname+'" class="btn btn-outline-secondary" type="button">Update</button></span>');
@@ -1280,6 +1300,20 @@ var uws_client = (function($) {
     };
     // r_download: name of the downloaded file, for a result of an external UWS service (the file is then not checked
     // before its download: not all the services answer to HEAD requests)
+    // Copy a text to the clipboard, then call done(true|false)
+    // (navigator.clipboard needs HTTPS or localhost, else a hidden textarea is used)
+    var copyText = function(text, done){
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(function() { done(true); }, function() { done(false); });
+            return;
+        };
+        var area = $('<textarea style="position: fixed; opacity: 0;"></textarea>').val(text).appendTo('body');
+        area[0].select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; };
+        area.remove();
+        done(ok);
+    };
     var displayResult = function(list, r, r_fname, r_type, r_url, r_url_auth, r_download){
         var rsplit = r.replace(/\./g, '_')
         var r_id = 'result_'+rsplit
@@ -1317,6 +1351,22 @@ var uws_client = (function($) {
                 Download\
             </a>'
         );
+        // Copy the identifier of the result in the entity store (e.g. to give it as input of another job)
+        // (only for a result in the store: URL ending with ?ID=<entity_id>)
+        if (list == 'results_list' && r_url.indexOf('?ID=') > -1) {
+            var copy_btn = $('<a class="copy-id btn btn-outline-secondary btn-sm"></a>')
+                .attr('title', 'Copy the identifier of the result: ' + r_eid)
+                .html('<span class="bi bi-clipboard"></span> Copy ID');
+            $('#'+r_id+' div.card-header div.btn-group').prepend(copy_btn);
+            copy_btn.click(function() {
+                copyText(r_eid, function(ok) {
+                    var icon = copy_btn.find('span.bi');
+                    icon.attr('class', ok ? 'bi bi-check-lg' : 'bi bi-x-lg');
+                    copy_btn.attr('title', ok ? 'Copied: ' + r_eid : 'Cannot copy, identifier: ' + r_eid);
+                    setTimeout(function() { icon.attr('class', 'bi bi-clipboard'); }, 1500);
+                });
+            });
+        };
         // Download: check that the file is available first (e.g. deleted if the job is archived)
         // (not for a file on another server, e.g. result of an external UWS service: plain link)
         var r_local = (new URL(r_url_auth, window.location.href).origin == window.location.origin);

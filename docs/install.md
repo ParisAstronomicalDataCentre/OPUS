@@ -291,9 +291,21 @@ After this configuration, the server must be restarted, and logs checked:
 
 In order to send and manage jobs on a SLURM Work Cluster, the UWS Server must be specifically configured.
 
-A dedicated account must be defined on the SLURM Work Cluster and declared in the UWS Server settings. This account
-must be accessible through SSH by copying the UWS Server SSH public key in the `.ssh/authorized_keys` file on the
-SLURM Work Cluster dedicated account home directory.
+A dedicated account must be defined on the SLURM Work Cluster and declared in the UWS Server settings
+(`OPUS_SLURM_URL`, `OPUS_SLURM_USER`). The UWS Server connects to this account with SSH, its public key has to be
+added to `.ssh/authorized_keys` of the dedicated account on the cluster. By default, the key of the account running
+OPUS is used (`~/.ssh`). With `OPUS_SLURM_KEYGEN=true`, the UWS Server uses its own key instead, e.g. if the account
+running OPUS (e.g. `www-data`) has no home directory: at its first start, it creates the key in the `ssh` directory of
+`OPUS_VAR_PATH` (owned by the account running OPUS). The public key is then shown on the **Client Preferences** page
+of the client (administrator), to add on the cluster, e.g. from a session of the dedicated account:
+
+    $ echo 'ssh-ed25519 AAAA... opus@<server>' >> ~/.ssh/authorized_keys
+
+With `OPUS_SLURM_KEYGEN=true`, the host key of the cluster is recorded at the first connection (`known_hosts` in the
+same directory), and an existing key can be used instead of a new one: copy it to `OPUS_VAR_PATH/ssh/id_ed25519` (and `id_ed25519.pub`), owned by the account
+running OPUS, with the permissions `600`, before starting the server. Special cases (port, jump host...) can be set
+in an ssh config file given by `OPUS_SLURM_SSH_CONFIG`. The private key must stay private: keep the backups of
+`OPUS_VAR_PATH` as private as the `.env` file.
 
 The UWS Server sends the files of each job (parameters, job definition, uploaded input files) to the jobdata directory
 of the job on the cluster (`OPUS_SLURM_JOBDATA_PATH`) with `scp`, before submitting it: the cluster does not need to

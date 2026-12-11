@@ -125,6 +125,22 @@ class TestSubmit:
         # not a validated job definition
         assert "def_form" not in jobnames(server)
 
+    @pytest.mark.parametrize(
+        "isfile, url, expected",
+        [
+            ("File", "", "file://$ID"),  # file, identifiers of the entity store
+            ("File", "https://example.com/data?id=$ID", "https://example.com/data?id=$ID"),  # file, URL template
+            ("File", "something", "file://$ID"),  # not a URL template
+            ("value", "https://example.com/data?id=$ID", ""),  # value given as is (no url)
+        ],
+    )
+    def test_form_input_kind(self, server, isfile, url, expected):  # noqa: F811 (server fixture)
+        form = definition("def_kind", used=True)
+        form.update({"used_isfile_1": isfile, "used_url_1": url})
+        response = requests.post(f"{base_url(server)}/jdl", data=form, auth=AUTH)
+        assert response.status_code == 200, response.text
+        assert jdl_json(server, "tmp/def_kind").json()["used"]["input"]["url"] == expected
+
     def test_form_without_name(self, server):  # noqa: F811 (server fixture)
         response = requests.post(f"{base_url(server)}/jdl", data=definition(""), auth=AUTH)
         assert response.status_code == 500

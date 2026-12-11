@@ -154,7 +154,12 @@ class ServerSettings(CommonSettings):
     ### SLURM Manager settings
 
     SLURM_URL: str = "tycho.obspm.fr"
-    SLURM_USER: str = "vouws"  # need to add the web server ssh key (e.g. user www) in .ssh/authorized_hosts
+    SLURM_USER: str = "vouws"  # the ssh key of OPUS has to be in its .ssh/authorized_keys
+    # true: OPUS creates and uses its own ssh key in SLURM_SSH_PATH (public key shown in the Client Preferences),
+    # false: ssh uses the key of the account running OPUS (~/.ssh)
+    SLURM_KEYGEN: bool = False
+    # ssh config file for special cases (port, ProxyJump...), passed to ssh/scp with -F (default: none)
+    SLURM_SSH_CONFIG: str = ""
     SLURM_MAIL_USER: str | None = None  # Default: ADMIN_EMAIL
     SLURM_SCRIPTS_PATH: str = "/obs/vouws/scripts"
     SLURM_JOBDATA_PATH: str = "/poubelle/vouws/jobdata"
@@ -231,6 +236,12 @@ class ServerSettings(CommonSettings):
     def TEMP_PATH(self) -> str:
         # Path for e.g. SLURM sbatch files created by SLURMManager
         return self.VAR_PATH + "/temp"
+
+    @computed_field
+    @property
+    def SLURM_SSH_PATH(self) -> str:
+        # SSH key of OPUS to connect to the SLURM cluster (created at start if SLURM_KEYGEN), and known_hosts
+        return self.VAR_PATH + "/ssh"
 
     @computed_field
     @property

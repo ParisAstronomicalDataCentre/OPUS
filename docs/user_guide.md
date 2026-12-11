@@ -53,9 +53,10 @@ In **Execute Job**, choose a job in the list: its form is displayed, with a desc
 parameter. Fill the form:
 
 * the **parameters** of the job (default values are given),
-* the **input files** expected by the job, if any: upload a file, or give its URL or its identifier in OPUS (e.g. a
-  result of a previous job); if the job definition gives a URL template (shown under the field, with `$ID`), an
-  identifier is replaced in it to get the file,
+* the **input files** expected by the job, if any: upload a file, or click **File ⇄ URL/ID** to give its URL or
+  its identifier, in OPUS (e.g. a result of a previous job) or, if the job definition gives a URL template (shown
+  under the field), in the service of this URL; if the job takes several files, select them together, or give
+  their URLs or identifiers separated by spaces or commas,
 * the **control parameters**: a label for the job (`runId`), which helps finding it in the job list, and the
   execution duration, destruction date... (optional).
 

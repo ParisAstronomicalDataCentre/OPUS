@@ -2,8 +2,8 @@
 Upgrading to v1.0
 =================
 
-This page explains how to upgrade an OPUS installation from a previous version to v1.0. It applies to
-installations at the tag `v0.5`, or at any later commit before `v1.0`. See repository tags [here](https://github.com/ivoa/OPUS/tags) version <=v0.5 for indications on how to upgrade previous versions.
+This page explains how to upgrade an OPUS installation from `v0.5` (or a later commit) to v1.0 and its fixes. For
+older versions, see the upgrade notes of the [repository tags](https://github.com/ivoa/OPUS/tags) up to v0.5.
 
 To know the version of an installation, run in the OPUS directory:
 
@@ -36,78 +36,35 @@ Security issues fixed
 Main changes
 ------------
 
-* **Settings are read from a `.env` file** (or environment variables prefixed with `OPUS_`), see
-  [Configuration](settings.md). `settings_local.py` is no longer read: **OPUS does not start** if it is present without a `.env` file,
-  to avoid running with the default settings instead of the local ones.
-* `OPUS_SECRET_KEY` and `OPUS_SECURITY_PASSWORD_SALT` are **required**. The salt was before hard-coded in 
-  `uws_client/settings.py`: it has to be kept, or all the existing passwords of the client users are invalidated 
-  (`generate_env.py --from` does it, otherwise, set it in the `.env` file).
-* **Docker**: the settings are given at runtime with `env_file: .env.docker` in `docker-compose.yml`, they are no
-  longer copied in the image (`settings_docker.py` is no longer used). `nginx.conf` is generated at the start of
-  the container. The database service takes its user, database and password from `.env.docker` too
-  (`OPUS_PGSQL_*`): the password is no longer written in `docker-compose.yml`, and **has to be set in
-  `.env.docker`** (see the Docker procedure below). See the templates `Dockerfile.dist`,
-  `docker-compose.dist.yml` and `.env.docker.dist`.
-* On the server, a user is identified by **name + token**: the same name (e.g. an email) can have several accounts,
-  one per token (e.g. one per client), each with its own roles and jobs. Changing the token of a user on the profile
-  page of the client means using another account on the server.
-* The access rules are **restrictive by default**: `ALLOW_ANONYMOUS=false`, `CHECK_PERMISSIONS=true` and
-  `CHECK_OWNER=true` (previously `true`, `false` and `false`). The values defined in `settings_local.py` are kept by
-  the conversion to `.env` (step 3): check them in `.env`, the new defaults apply to the values that were not
-  defined. See the [Admin guide](admin_guide.md) for the roles of the users.
-* The registration page of the client (`/accounts/register`), previously always enabled, is **disabled by
-  default**: set `OPUS_SECURITY_REGISTERABLE=true` in `.env` to keep it.
-* **OpenID Connect on the server** (optional, disabled by default): the server can accept the access tokens of the
-  users signed in with an Identity Provider, sent by the client with `OPUS_UWS_AUTH=OIDC` or by scripts, with their
-  OPUS token. `OPUS_OIDC_IDPS` is now read by the server too, and the client keeps the tokens in a new table
-  (`oidc_token`, created at start). At logout, the tokens are revoked, and the session on the Identity Provider can
-  be ended (`logout_url`). See the [Admin guide](admin_guide.md).
-* When the server refuses a request of a visitor who is not signed in (e.g. `ALLOW_ANONYMOUS=false`), the client
-  redirects to the login page.
-* The maintenance of the jobs (archiving after their destruction date) is not automatic: it should be scheduled
-  (step 7), e.g. with the new `just maintenance` recipe.
-* **Archiving a job now deletes its result files** (and uploaded files): its description, parameters, logs and
-  provenance are kept, a result is still listed but its file is no longer available. The maintenance also removes
-  the result files of the jobs archived before the upgrade, and **deletes** the jobs after their destruction date
-  that cannot be archived (not completed, aborted or in error). The new **Maintenance** page of the client (admin)
-  shows what would be done (dry run) before applying it, see the [Admin guide](admin_guide.md).
-* `EXECUTION_DURATION_MAX` was not used: it now limits the execution duration of the jobs (from the job
-  definition, or set by a user). Its default is `0` (no limit, previously `3600`): a value kept from
-  `settings_local.py` is now applied.
-* Changes of the UWS interface of the server, for the scripts and other clients using it: the job list is given
-  **newest first**, and `LAST=n` gives the `n` most recent jobs (previously oldest first, and the `n` oldest); the
-  creation of a job with a missing or invalid input, and an invalid `EXECUTIONDURATION` value, are refused with
-  a `400` (previously `500`); an event for a job already completed, aborted or archived is ignored with a `409`.
-* **Web client**: Bootstrap 5 (previously 3), jQuery 3.7 and CodeMirror 5.65, in `uws_client/static/vendor/`.
-  Templates, styles or scripts modified locally have to be adapted. New pages for the administrator: Maintenance,
-  Job Definitions (validation, history of the versions, deleted definitions), Logs. The list of all the jobs is at
-  `/jobs/_all_` (previously `/jobs/all`, still accepted if no job is named `all`). The client can also show the
-  jobs of an external UWS service, e.g. a TAP server (see the [Admin guide](admin_guide.md)).
-* **Sign out** is sent with a `POST` request (form of the menu). `/accounts/oidc/logout` only accepts `POST`, and
-  from Flask-Security 5.9, so does `/accounts/logout`: a link or a script using `GET` gets an error `405`.
-* The server describes itself with the IVOA Support Interfaces (VOSI): `<server>/capabilities` and
-  `<server>/availability` (public, see the [Admin guide](admin_guide.md)).
-* **SLURM manager**: the server sends the files of the jobs (parameters, job definition, uploaded input files) to the
-  cluster before submitting them, the jobs no longer copy them from the server with `scp`. The SSH key of the cluster
-  account in `.ssh/authorized_keys` of the account running OPUS on the server is no longer needed (it can be removed),
-  and the setting `LOCAL_USER` is removed.
-* New settings: `OPUS_BATCH_SHELL` (shell of the job scripts, `/bin/bash -l` by default), and `OPUS_UWS_AUTH=None`
-  (no credentials sent by the client, for an external service). The template `.env.dist` gives the default and the
-  possible values of the settings.
-* Removed files: `run_server.py` and `run_client.py` (use `just server` and `just client`), `Makefile` (use the
-  `justfile`, e.g. `just test`), `Dockerfile_apache` and `Dockerfile_apache.dist`. `start.sh` is renamed
-  `docker-start.sh` (entry point of the Docker image). `just start` no longer reloads the code when it changes: use
-  `just restart`.
-* The server and the client handle the requests **in parallel** (pool of `OPUS_WSGI_THREADS` threads, 10 by
-  default), with uvicorn: previously, one request at a time was handled, e.g. a job list waiting for a phase
-  change (`WAIT`) blocked the other requests.
-* The provenance of chained jobs is complete in both directions: a job using a result of another job now records
-  it (`DIRECTION=FORWARD` in `/provsap`, for the jobs created after the upgrade), and the internal provenance
-  written by a job (`internal_provenance.json`) is included.
-* Dependencies: `pydantic-settings` and `a2wsgi` (replaces `asgiref`) are new, `prov` is limited to the versions
-  below 3; they are installed by `uv sync`.
-* The log file `debug.log` of the server (other modules) is no longer written: it stayed empty (the messages of the
-  `prov` library are now in `server_debug.log`). It can be removed from `$OPUS_VAR_PATH/logs`.
+* **Settings**: read from a `.env` file (or `OPUS_*` environment variables), see [Configuration](settings.md).
+  `settings_local.py` is no longer read, and **OPUS does not start** if it is present without `.env`.
+  `OPUS_SECRET_KEY` and `OPUS_SECURITY_PASSWORD_SALT` are **required**: keep the previous salt, or all the client
+  passwords are invalidated (`generate_env.py --from` keeps it). See `.env.dist` for all the settings.
+* **Access rules restrictive by default**: `ALLOW_ANONYMOUS=false`, `CHECK_PERMISSIONS=true`, `CHECK_OWNER=true`,
+  and the registration page is disabled (`OPUS_SECURITY_REGISTERABLE`). Values from `settings_local.py` are kept.
+* **Users**: on the server, a user is identified by **name + token** (one account per token, with its own roles and
+  jobs).
+* **OpenID Connect** can also be used on the server (`OPUS_UWS_AUTH=OIDC`), tokens are revoked at logout, see the
+  [Admin guide](admin_guide.md).
+* **Maintenance** of the jobs is not automatic (step 7). Archiving a job now **deletes its result files**, and the
+  jobs that cannot be archived are deleted: check first with the Maintenance page of the client (dry run).
+* `EXECUTION_DURATION_MAX` now limits the duration of the jobs (default `0`: no limit).
+* **UWS interface**: job lists are newest first (`LAST=n` gives the `n` most recent), invalid inputs give `400`
+  (previously `500`), events for finished jobs give `409`.
+* **Web client**: Bootstrap 5, jQuery 3.7 (local templates or scripts have to be adapted), new admin pages
+  (Maintenance, Job Definitions, Logs), jobs of an external UWS service (e.g. TAP), list of all the jobs at
+  `/jobs/_all_`. **Sign out** uses `POST`: a `GET` on `/accounts/logout` gets a `405`.
+* **Server**: VOSI endpoints `/capabilities` and `/availability`; requests handled in parallel (uvicorn,
+  `OPUS_WSGI_THREADS`); complete provenance of chained jobs.
+* **Inputs of the jobs**: an input file can be given by upload, URL or identifier, several files if its
+  `multiplicity` is `*` or more than 1; the files are named `<identifier>_<file name>` in the working directory.
+* **SLURM manager**: the server sends the files of the jobs to the cluster (no SSH key of the cluster needed on the
+  server, `LOCAL_USER` removed). Optional: its own SSH key with `OPUS_SLURM_KEYGEN=true` (public key shown on the
+  Client Preferences page), an ssh config file with `OPUS_SLURM_SSH_CONFIG`.
+* **Docker**: settings given at runtime by `.env.docker` (including the database password), `nginx.conf` generated
+  at start, see `Dockerfile.dist`, `docker-compose.dist.yml` and `.env.docker.dist`.
+* **Removed**: `run_server.py`, `run_client.py`, `Makefile` (use `just`), `Dockerfile_apache*`, the log file
+  `debug.log`; `start.sh` is renamed `docker-start.sh`. New dependencies are installed by `uv sync`.
 
 
 Upgrade procedure
@@ -120,10 +77,10 @@ the `python` commands with `uv run` (e.g. `uv run python generate_env.py`). For 
 (`db/flask_login.db`) and the server database (`db/job_database.db` for SQLite, or a dump for PostgreSQL), as well
 as `settings_local.py`.
 
-**2. Get the new version** and install the dependencies (stop OPUS before):
+**2. Get the last version** (v1.0 and its fixes) and install the dependencies (stop OPUS before):
 
-    $ git fetch --tags
-    $ git checkout v1.0
+    $ git checkout main
+    $ git pull
     $ uv sync --no-dev          # with uv, or in another environment: pip install -e .
 
 **3. Create the `.env` file** from `settings_local.py` (the values are converted, a random `OPUS_SECRET_KEY` is added,
@@ -177,7 +134,7 @@ Upgrade procedure with Docker
 
     $ docker compose exec -T db pg_dump -U opus opus > opus_backup.sql
 
-**2. Get the new version** (`git fetch --tags && git checkout v1.0`), and update `Dockerfile` and `docker-compose.yml`
+**2. Get the last version** (`git checkout main && git pull`), and update `Dockerfile` and `docker-compose.yml`
 from the templates `Dockerfile.dist` and `docker-compose.dist.yml` (`env_file`, pinned `postgres` image,
 `docker-start.sh` entry point...).
 

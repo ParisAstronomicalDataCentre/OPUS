@@ -657,7 +657,24 @@ def preferences():
         save_config()
         flash("Preferences successfully updated", "info")
         return redirect(url_for("preferences"), 303)
-    return render_template("preferences.html", defaults=SETTINGS_CONFIG)
+    return render_template("preferences.html", defaults=SETTINGS_CONFIG, ssh_key=server_ssh_key())
+
+
+def server_ssh_key():
+    """Public SSH key of the server for the SLURM manager (asked with the admin token), with the user and host of the
+    cluster, or None (other manager, or no answer)"""
+    try:
+        response = requests.get(
+            f"{app.config['UWS_SERVER_URL']}/manager/ssh_key",
+            auth=HTTPBasicAuth(settings.ADMIN_NAME, settings.ADMIN_TOKEN.get_secret_value()),
+            timeout=10,
+        )
+        response.raise_for_status()
+        key = response.json()
+    except Exception as e:
+        logger.debug(f"Cannot get the SSH key of the server: {type(e).__name__}")
+        return None
+    return key if key.get("public_key") else None
 
 
 @app.route("/admin/server_accounts", methods=["GET"])
@@ -989,12 +1006,12 @@ def uws_server_request(uri, method="GET", init_request=None):
                     post[key] = value[0]
                 else:
                     post[key] = value
-        files = {}
+        files = []  # (all the files of an input of several files are sent)
         if init_request:
             for fname in list(init_request.files.keys()):
-                logger.debug("file: " + fname)
-                fp = init_request.files[fname]
-                files[fname] = (fp.filename, fp.stream, fp.content_type, fp.headers)
+                for fp in init_request.files.getlist(fname):
+                    logger.debug(f"file: {fname} {fp.filename}")
+                    files.append((fname, (fp.filename, fp.stream, fp.content_type, fp.headers)))
         response = requests.post(
             f"{server_url}{uri}", data=post, files=files, auth=auth, headers=headers
         )

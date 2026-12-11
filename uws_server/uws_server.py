@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import smtplib
+import subprocess as sp
 import sys
 import threading
 import traceback
@@ -81,6 +82,12 @@ migrate_users.check_users_schema()
 migrate_users.migrate_entities()
 # Remove the job definitions of tmp/ identical to the validated version (kept by previous versions)
 jdl_history.remove_identical_pending()
+# SLURM manager: create the SSH key of OPUS to connect to the cluster (public key shown in the client preferences)
+if settings.MANAGER == "SLURM" and settings.SLURM_KEYGEN:
+    try:
+        managers.ensure_ssh_key()
+    except (OSError, sp.CalledProcessError) as e:
+        logger.warning(f"Cannot create the SSH key of OPUS in {settings.SLURM_SSH_PATH}: {e}")
 
 
 # ----------
@@ -174,7 +181,7 @@ def set_user(jobname=None):
     # Add user name at the end of each log entry
     set_log_username(user.name)
     if user == User("anonymous", "anonymous") and not settings.ALLOW_ANONYMOUS:
-        abort_403("User anomymous not allowed on this server")
+        abort_403("User anonymous not allowed on this server")
     # Add user if not in db
     job_storage = getattr(storage, settings.STORAGE + "JobStorage")()
     job_storage.add_user(user.name, token=user.token)
@@ -711,6 +718,27 @@ def get_manager():
             default = settings.SLURM_SBATCH_DEFAULT.get(k.split("slurm_", 1)[-1])
             parameters[k] = {"default": default, "description": description}
     return {"manager": settings.MANAGER, "parameters": parameters}
+
+
+@app.get("/manager/ssh_key")
+@is_admin
+def get_ssh_key():
+    """Public SSH key of OPUS for the SLURM manager, to add to .ssh/authorized_keys of SLURM_USER on the cluster
+    (created if needed), with SLURM_KEYGEN only (else public_key is None: key of the account running OPUS)
+    :return: json, e.g. {"manager": "SLURM", "public_key": "ssh-ed25519 ...", "user": "vouws", "host": "tycho..."}
+    """
+    if settings.MANAGER != "SLURM" or not settings.SLURM_KEYGEN:
+        return {"manager": settings.MANAGER, "public_key": None}
+    try:
+        managers.ensure_ssh_key()
+    except (OSError, sp.CalledProcessError) as e:
+        abort_500(f"Cannot create the SSH key of OPUS in {settings.SLURM_SSH_PATH}: {e}")
+    return {
+        "manager": settings.MANAGER,
+        "public_key": managers.ssh_public_key(),
+        "user": settings.SLURM_USER,
+        "host": settings.SLURM_URL,
+    }
 
 
 @app.get("/jdl")

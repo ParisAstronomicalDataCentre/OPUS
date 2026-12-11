@@ -489,3 +489,85 @@ class TestMaintenance:
             [entity_id] = [e.entity_id for e in session.query(job_storage.Entity).filter_by(jobid=jobid)]
         base = server.rsplit(settings.UWS_SERVER_ENDPOINT, 1)[0]
         assert requests.get(f"{base}/store", params={"ID": entity_id}, auth=AUTH).status_code == 404
+
+
+@pytest.fixture(scope="module")
+def files_job(server):  # noqa: F811 (server fixture)
+    """test_activity_2 with an input of several files (multiplicity * and 2)"""
+    with open(os.path.join(TEST_JOBS, "test_activity_2_vot.xml")) as f:
+        votable = f.read()
+    for multiplicity, jobname in (("*", "test_files_any"), ("2", "test_files_2")):
+        content = votable.replace("test_activity_2", jobname).replace(
+            '<PARAM name="multiplicity" value="" arraysize="*" datatype="char" utype="voprov:UsedDescription',
+            f'<PARAM name="multiplicity" value="{multiplicity}" arraysize="*" datatype="char" '
+            'utype="voprov:UsedDescription',
+        )
+        with open(f"{settings.JDL_PATH}/votable/{jobname}_vot.xml", "w") as f:
+            f.write(content)
+        getattr(uws_jdl, settings.JDL)().save_script(jobname, 'echo "$input" > $output\ncat $input >> $output\n')
+    return "test_files_any"
+
+
+class TestInputFiles:
+    """Input of several files: uploads, identifiers of the entity store or URLs, given to the job as space-separated
+    file names (unique names in the working directory)"""
+
+    def parameter(self, job_url, name="input"):
+        root = ET.fromstring(requests.get(f"{job_url}/parameters", auth=AUTH).text)
+        return unquote_plus(next(p for p in root if p.get("id") == name).text)
+
+    def test_uploads(self, server, files_job):  # noqa: F811 (server fixture)
+        # two files with the same name, and a name with a space
+        files = [("input", ("a.txt", b"A\n")), ("input", ("a.txt", b"B\n")), ("input", ("c d.txt", b"C\n"))]
+        response = requests.post(
+            f"{server}/{files_job}", data={"text": "x", "PHASE": "RUN"}, files=files, auth=AUTH, allow_redirects=False
+        )
+        assert response.status_code == 303, response.text
+        job_url = response.headers["Location"]
+        assert wait(job_url) == "COMPLETED"
+        names, content = result(job_url).split("\n", 1)
+        assert content == "A\nB\nC\n"
+        # the parameter is the list of the identifiers of the files in the entity store
+        ids = self.parameter(job_url).split()
+        assert len(ids) == 3
+        # file names in the working directory prefixed by the identifiers (unique, traceable)
+        # (second a.txt saved as 1_a.txt in the uploads, spaces of uploaded names replaced by Bottle)
+        assert names.split() == [f"{ids[0]}_a.txt", f"{ids[1]}_1_a.txt", f"{ids[2]}_c-d.txt"]
+        wait_saved(job_url)
+        prov = requests.get(f"{job_url}/provjson", auth=AUTH)
+        assert prov.status_code == 200, prov.text
+        # one used entity per file, recorded in the entity store
+        entities = prov.json()["entity"]
+        assert all(any(e.endswith(f":{i}") for e in entities) for i in ids)
+
+        # the same files given by their identifiers (e.g. rerun), separated by spaces or commas, and a URL
+        base = server.rsplit(settings.UWS_SERVER_ENDPOINT, 1)[0]
+        store_url = f"{base}/store?ID={ids[0]}"
+        job_url = create_job(server, files_job, input=f"{ids[2]}, {ids[1]} {store_url}", text="x")
+        assert wait(job_url) == "COMPLETED"
+        names, content = result(job_url).split("\n", 1)
+        assert content == "C\nB\nA\n"
+        assert names.split() == [f"{ids[2]}_c-d.txt", f"{ids[1]}_1_a.txt", f"{ids[0]}_a.txt"]
+
+    def test_same_file_twice(self, server, files_job):  # noqa: F811 (server fixture)
+        response = requests.post(
+            f"{server}/{files_job}", data={"text": "x", "PHASE": "RUN"}, files=[("input", ("a.txt", b"A\n"))],
+            auth=AUTH, allow_redirects=False,
+        )
+        eid = self.parameter(response.headers["Location"])
+        job_url = create_job(server, files_job, input=f"{eid} {eid}", text="x")
+        assert wait(job_url) == "COMPLETED"
+        names, content = result(job_url).split("\n", 1)
+        assert names.split() == [f"{eid}_a.txt", f"{eid}_a_1.txt"]
+        assert content == "A\nA\n"
+
+    def test_too_many(self, server, files_job):  # noqa: F811 (server fixture)
+        files = [("input", (f"{i}.txt", b"x\n")) for i in range(3)]
+        response = requests.post(f"{server}/test_files_2", data={"text": "x"}, files=files, auth=AUTH)
+        assert response.status_code == 400
+        assert "3 files given, 2 at most" in html.unescape(response.text)
+
+    def test_required(self, server, files_job):  # noqa: F811 (server fixture)
+        response = requests.post(f"{server}/{files_job}", data={"input": " ", "text": "x"}, auth=AUTH)
+        assert response.status_code == 400
+        assert "Input 'input' is required" in html.unescape(response.text)

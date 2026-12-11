@@ -14,6 +14,26 @@
                 input.form.addEventListener('reset', function () { setTimeout(update, 0); });
                 update();
             });
+            // Copy the public SSH key of the server
+            var copyButton = document.getElementById('copy_ssh_key');
+            if (copyButton) {
+                copyButton.addEventListener('click', function () {
+                    var input = document.getElementById('ssh_public_key');
+                    var icon = copyButton.querySelector('span.bi');
+                    var done = function (ok) {
+                        icon.className = ok ? 'bi bi-check-lg' : 'bi bi-x-lg';
+                        setTimeout(function () { icon.className = 'bi bi-clipboard'; }, 1500);
+                    };
+                    if (navigator.clipboard && window.isSecureContext) {
+                        navigator.clipboard.writeText(input.value).then(function () { done(true); }, function () { done(false); });
+                    } else {
+                        input.select();
+                        var ok = false;
+                        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                        done(ok);
+                    }
+                });
+            }
         });
     </script>
 {% endblock %}
@@ -47,6 +67,28 @@
                     </div>
                 </form>
             </p>
+            {% if ssh_key %}
+            <h4 class="mt-4">SSH key of the server (SLURM manager)</h4>
+            <p>
+                The server connects to the SLURM cluster with this key (ssh and scp as
+                <code>{{ ssh_key.user }}@{{ ssh_key.host }}</code>). Add it on a new line of
+                <code>~{{ ssh_key.user }}/.ssh/authorized_keys</code> on the cluster, e.g. from a session as
+                {{ ssh_key.user }} on {{ ssh_key.host }}:
+            </p>
+            <pre class="border rounded p-2 bg-light"><code>echo '{{ ssh_key.public_key }}' &gt;&gt; ~/.ssh/authorized_keys</code></pre>
+            <div class="input-group mb-2">
+                <input id="ssh_public_key" class="form-control font-monospace" type="text" readonly
+                       value="{{ ssh_key.public_key }}"/>
+                <button id="copy_ssh_key" type="button" class="btn btn-outline-secondary" title="Copy the public key">
+                    <span class="bi bi-clipboard"></span> Copy
+                </button>
+            </div>
+            <div class="form-text">
+                It is a public key (the private key stays on the server, in the <code>ssh</code> directory of
+                <code>OPUS_VAR_PATH</code>). The key can be restricted to the server in
+                <code>authorized_keys</code>, with e.g. <code>from="&lt;IP of the server&gt;",no-pty</code> before it.
+            </div>
+            {% endif %}
 	    </div></div> <!-- col -->
 	</div> <!-- container -->
 {% endblock %}

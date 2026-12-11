@@ -47,7 +47,7 @@ its `ID` and `name` attributes. It contains:
     | `contact_name`, `contact_email` | Person or organization responsible for the job | `voprov:Agent.name`, `voprov:Agent.email` |
     | `executionDuration` | Maximum execution duration of a job, in seconds | `uws:Job.executionDuration` |
     | `quote` | Expected duration of a job, in seconds | `uws:Job.quote` |
-    | `script` | Script run by the job (the parameters, inputs and results are shell variables, e.g. `$text`) | |
+    | `script` | Script run by the job (the parameters, inputs and results are shell variables, e.g. `$text`; an input file is copied in the working directory as `<identifier>_<file name>`, its identifier in the entity store, or `input_<file name>` without identifier) | |
 
 * `GROUP name="InputParams"`: the parameters of the job, one `PARAM` each (as in a service descriptor), with:
     * `ID` and `name`: the name of the parameter, `value`: its default value,
@@ -64,10 +64,10 @@ its `ID` and `name` attributes. It contains:
     | `name` | Content | `utype` |
     | ---    | :---    | :---    |
     | `role` | Role of the entity for the job | `voprov:UsedDescription.role` |
-    | `multiplicity` | Number of entities expected | `voprov:UsedDescription.multiplicity` |
+    | `multiplicity` | Number of entities expected: for a file input, `*` or a number above 1 for several files (at most this number), empty or 1 for one file; the job gets the space-separated names of the files (e.g. `for f in $input; do ...; done`), `<identifier>_<file name>` as for any input file of the entity store, and the parameter of the job is the list of their identifiers in the entity store | `voprov:UsedDescription.multiplicity` |
     | `default` | Default value (file name or identifier) | `voprov:Entity.id` |
     | `content_type` | Type of content (e.g. `image/fits`) | `voprov:EntityDescription.content_type` |
-    | `url` | `file://$ID` for an uploaded file, URL to get the data from its identifier (`$ID`), or empty for a value or identifiers given as is to the job (e.g. a list of IDs separated by spaces or commas) | `voprov:EntityDescription.url` |
+    | `url` | For a file (given by upload, URL, or identifier): `file://$ID` (identifiers of the entity store), or a URL template to get the file from any other identifier (`$ID` replaced by the identifier); empty for a value given as is to the job (e.g. a list of IDs separated by spaces or commas) | `voprov:EntityDescription.url` |
 
 * `GROUP name="Generated"`: the results of the job, one `GROUP` (`utype="voprov:WasGeneratedBy"`) each, named after
   the result, with a `DESCRIPTION` and the `PARAM` elements `role`, `multiplicity`

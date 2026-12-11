@@ -22,6 +22,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess as sp
 import threading
 
@@ -101,6 +102,8 @@ class Manager:
                 "    touch $jd/job_error",
                 '    echo "[`timestamp`] ERROR"',
                 '    echo "$msg"',
+                '    echo "Files in workdir:"',
+                "    ls -lth | tail -n +2",
                 '    echo "[`timestamp`] Copy results"',
                 "    copy_results",
                 '    job_event "ERROR" "$msg"',
@@ -113,6 +116,8 @@ class Manager:
                 "    touch $jd/job_error",
                 '    echo "[`timestamp`] ERROR"',
                 '    echo "$msg"',
+                '    echo "Files in workdir:"',
+                "    ls -lth | tail -n +2",
                 '    echo "[`timestamp`] Copy results"',
                 "    copy_results",
                 '    job_event "ERROR" "$msg"',
@@ -138,7 +143,6 @@ class Manager:
         # Function to copy results from wd to jd
         cp_results = [
             "copy_results() {",
-            "    ls -lth | tail -n +2",
             "    touch $jd/job_copy_results",
         ]
         for rname, r in job.jdl.content.get("generated", {}).items():
@@ -228,6 +232,8 @@ class Manager:
                 "touch $jd/job_done",
                 'echo "[`timestamp`] Job done *****"',
                 "### COPY RESULTS",
+                'echo "Files in workdir:"',
+                "ls -lth | tail -n +2",
                 'echo "[`timestamp`] Copy results"',
                 "copy_results",
                 "if [[ -f internal_provenance.json ]]; then",
@@ -414,14 +420,8 @@ class LocalManager(Manager):
         jdl_fname = job.jdl._get_filename(job.jobname)
         get_input_files.append(f"cp -p {jdl_fname} {jd}")
         # Copy input files to workdir_path (scp if uploaded from form, or wget if given as a URI)
-        for fname in files["path"]:
-            fname_wd = fname.split("/")[-1]
-            # shutil.copy(
-            #     '{}/{}/{}'.format(UPLOADS_PATH, job.jobid, fname),
-            #     '{}/{}'.format(wd, fname))
-            get_input_files.append(
-                f"cp -p {fname} {wd}/input_{fname_wd}"
-            )
+        for fname, fname_wd in zip(files["path"], files["name"], strict=True):
+            get_input_files.append(f"cp -p {shlex.quote(fname)} {wd}/{shlex.quote(fname_wd)}")
         for furl in files["url"]:
             fname = furl.split("/")[-1]
             # response = requests.get(furl, stream=True)
@@ -489,6 +489,62 @@ class LocalManager(Manager):
 # SLURM Manager class
 
 
+# ----------
+# SSH key of OPUS for the SLURM manager, with SLURM_KEYGEN (in SLURM_SSH_PATH, created at start, owned by the user
+# running OPUS)
+
+SSH_KEY_NAME = "id_ed25519"
+
+
+def ssh_key_file():
+    return os.path.join(settings.SLURM_SSH_PATH, SSH_KEY_NAME)
+
+
+def ensure_ssh_key():
+    """Create the SSH key pair of OPUS if it does not exist yet (never overwritten), return the private key file
+
+    The public key has to be added to .ssh/authorized_keys of SLURM_USER on the cluster (shown on the Client
+    Preferences page of the client)."""
+    key = ssh_key_file()
+    if not os.path.isfile(key):
+        os.makedirs(settings.SLURM_SSH_PATH, exist_ok=True)
+        os.chmod(settings.SLURM_SSH_PATH, 0o700)
+        comment = f"opus@{socket.gethostname()}"
+        sp.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", comment, "-f", key],
+            check=True, capture_output=True, text=True,
+        )
+        # (the key is not logged)
+        logger.info(
+            f"SSH key of OPUS created in {settings.SLURM_SSH_PATH}: its public key has to be added to "
+            f".ssh/authorized_keys of {settings.SLURM_USER} on {settings.SLURM_URL} (see the Client Preferences page)"
+        )
+    return key
+
+
+def ssh_public_key():
+    """Public key of OPUS (None if not created yet)"""
+    try:
+        with open(ssh_key_file() + ".pub") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def ssh_options():
+    """Options of ssh/scp to connect to the cluster: with SLURM_KEYGEN, the key of OPUS (no home directory needed),
+    else the key of the account running OPUS (~/.ssh)"""
+    options = ["-F", settings.SLURM_SSH_CONFIG] if settings.SLURM_SSH_CONFIG else []
+    if settings.SLURM_KEYGEN:
+        options += [
+            "-i", ensure_ssh_key(),
+            "-o", "IdentitiesOnly=yes",
+            "-o", f"UserKnownHostsFile={settings.SLURM_SSH_PATH}/known_hosts",
+            "-o", "StrictHostKeyChecking=accept-new",  # host key of the cluster recorded at the first connection
+        ]
+    return options + ["-o", "BatchMode=yes"]  # no password prompt: fails at once if the key is not accepted
+
+
 class SLURMManager(Manager):
     """
     Manage interactions with SLURM queue manager (e.g. on tycho.obspm.fr)
@@ -501,6 +557,7 @@ class SLURMManager(Manager):
         self.user = settings.SLURM_USER
         self.mail = settings.SLURM_MAIL_USER
         self.ssh_arg = self.user + "@" + self.host
+        self.ssh_opts = ssh_options()
         # PATHs
         self.scripts_path = settings.SLURM_SCRIPTS_PATH
         self.jobdata_path = settings.SLURM_JOBDATA_PATH
@@ -570,7 +627,7 @@ class SLURMManager(Manager):
         # Create jobdata dir, and its uploads dir for the input files (copied to the workdir by the job: the workdir
         # is created on the node, it may be on a filesystem local to the node)
         jd = f"{self.jobdata_path}/{job.jobid}"
-        cmd = ["ssh", self.ssh_arg, f"mkdir -p {jd}/uploads"]
+        cmd = ["ssh", *self.ssh_opts, self.ssh_arg, f"mkdir -p {jd}/uploads"]
         try:
             sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
         except sp.CalledProcessError as e:
@@ -592,12 +649,15 @@ class SLURMManager(Manager):
                 # parameters are a list of key=value (easier for bash sourcing)
                 params, files = job.parameters_to_bash(get_files=True)
                 f.write(params)
-            # Uploaded input files: sent to jobdata/uploads, then copied to the workdir by the job
-            for fname in files["path"]:
-                fname_up = fname.split("/")[-1]
-                get_input_files.append(
-                    f"cp -p $jd/uploads/{shlex.quote(fname_up)} $wd/{shlex.quote('input_' + fname_up)}"
-                )
+            # Input files on the server: sent to jobdata/uploads with their name in the workdir (unique names, links
+            # in the temporary directory, followed by scp), then copied to the workdir by the job
+            uploads = []
+            if files["path"]:
+                os.makedirs(f"{tmp_dir}/uploads")
+            for fname, fname_wd in zip(files["path"], files["name"], strict=True):
+                uploads.append(f"{tmp_dir}/uploads/{fname_wd}")
+                os.symlink(os.path.abspath(fname), uploads[-1])
+                get_input_files.append(f"cp -p $jd/uploads/{shlex.quote(fname_wd)} $wd/{shlex.quote(fname_wd)}")
             # Input files given as a URI: downloaded by the job
             for furl in files["url"]:
                 get_input_files.append(f"curl -OJ {furl}")
@@ -611,12 +671,12 @@ class SLURMManager(Manager):
             # files to jobdata/uploads (synchronous: the job is submitted once its files are on the cluster)
             jdl_fname = job.jdl._get_filename(job.jobname)
             self._send([param_file_local, jdl_fname, sbatch_file_local], f"{jd}/")
-            if files["path"]:
-                self._send(files["path"], f"{jd}/uploads/")
+            if uploads:
+                self._send(uploads, f"{jd}/uploads/")
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
         # Start job using sbatch
-        cmd = ["ssh", self.ssh_arg, f"sbatch {sbatch_file_distant}"]
+        cmd = ["ssh", *self.ssh_opts, self.ssh_arg, f"sbatch {sbatch_file_distant}"]
         # logger.debug(' '.join(cmd))
         process_out = str(
             sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
@@ -628,19 +688,19 @@ class SLURMManager(Manager):
 
     def _send(self, paths, destination):
         """Copy local files to a directory of the cluster (scp -p, as SLURM_USER)"""
-        cmd = ["scp", "-p", *paths, f"{self.ssh_arg}:{destination}"]
+        cmd = ["scp", *self.ssh_opts, "-p", *paths, f"{self.ssh_arg}:{destination}"]
         logger.debug(" ".join(cmd))
         sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
 
     def abort(self, job):
         """Abort job on SLURM server"""
-        cmd = ["ssh", self.ssh_arg, f"scancel {job.process_id}"]
+        cmd = ["ssh", *self.ssh_opts, self.ssh_arg, f"scancel {job.process_id}"]
         sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
 
     def delete(self, job):
         """Delete job on SLURM server"""
         if job.phase not in ["COMPLETED", "ERROR"]:
-            cmd = ["ssh", self.ssh_arg, f"scancel {job.process_id}"]
+            cmd = ["ssh", *self.ssh_opts, self.ssh_arg, f"scancel {job.process_id}"]
             try:
                 sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
             except sp.CalledProcessError as e:
@@ -650,13 +710,13 @@ class SLURMManager(Manager):
                 else:
                     raise
         # Delete workdir_path
-        cmd = ["ssh", self.ssh_arg, f"rm -rf {self.workdir_path}/{job.jobid}"]
+        cmd = ["ssh", *self.ssh_opts, self.ssh_arg, f"rm -rf {self.workdir_path}/{job.jobid}"]
         sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
         # Delete jobdata_path
-        cmd = ["ssh", self.ssh_arg, f"rm -rf {self.jobdata_path}/{job.jobid}"]
+        cmd = ["ssh", *self.ssh_opts, self.ssh_arg, f"rm -rf {self.jobdata_path}/{job.jobid}"]
         sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
         # Delete results_path
-        cmd = ["ssh", self.ssh_arg, f"rm -rf {self.results_path}/{job.jobid}"]
+        cmd = ["ssh", *self.ssh_opts, self.ssh_arg, f"rm -rf {self.results_path}/{job.jobid}"]
         sp.check_output(cmd, stderr=sp.STDOUT, universal_newlines=True)
 
     def get_status(self, job):
@@ -667,6 +727,7 @@ class SLURMManager(Manager):
         """
         cmd = [
             "ssh",
+            *self.ssh_opts,
             self.ssh_arg,
             f"sacct -j {job.process_id}",
             "-o state -P -n",
@@ -687,6 +748,7 @@ class SLURMManager(Manager):
         # sacct -j 9000 -o jobid,start,end,elapsed,state -P -n
         cmd = [
             "ssh",
+            *self.ssh_opts,
             self.ssh_arg,
             f"sacct -j {job.process_id}",
             "-o jobid,start,end,elapsed,state -P -n",
@@ -705,6 +767,7 @@ class SLURMManager(Manager):
         # Retrieve jobdata (scripts used, stdout/err...)
         cmd = [
             "scp",
+            *self.ssh_opts,
             "-rp",
             f"{self.ssh_arg}:{self.jobdata_path}/{job.jobid}",
             settings.JOBDATA_PATH,
@@ -715,6 +778,7 @@ class SLURMManager(Manager):
         if settings.COPY_RESULTS:
             cmd = [
                 "scp",
+                *self.ssh_opts,
                 "-rp",
                 f"{self.ssh_arg}:{self.results_path}/{job.jobid}",
                 settings.RESULTS_PATH,
@@ -729,6 +793,7 @@ class SLURMManager(Manager):
         """Copy job script to SLURM server"""
         cmd = [
             "scp",
+            *self.ssh_opts,
             f"{settings.SCRIPTS_PATH}/{jobname}.sh",
             f"{self.ssh_arg}:{self.scripts_path}/{jobname}.sh",
         ]

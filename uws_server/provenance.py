@@ -318,26 +318,32 @@ def job2prov(
                     f"Search for entity {entity_id} (pname={pname}, value={value})"
                 )
                 entity = job.storage.get_entity(entity_id, silent=True)
+                param = job.parameters.get(pname, {})
                 if entity:
                     # Entity recorded in DB
                     used_entities.append(entity_id)
-                    pqns = [ns_result + ":" + entity_id]
-                    label = entity["file_name"]
-                    location = entity["access_url"]
+                    inputs = [(ns_result + ":" + entity_id, entity["file_name"], entity["access_url"], entity)]
                     logger.debug(f"Input entity found: {entity}")
+                elif uws_classes.is_multiple_input(pdict) and param.get("byref"):
+                    # Several files, recorded in DB (list of their identifiers, see Job.set_from_post())
+                    inputs = []
+                    for eid in value.split():
+                        e = job.storage.get_entity(eid, silent=True)
+                        if e:
+                            used_entities.append(eid)
+                            inputs.append((ns_result + ":" + eid, e["file_name"], e["access_url"], e))
+                        else:
+                            inputs.append((eid, label, None, {}))
                 elif "//" in value:
                     # Entity is a file or a URL (not a value or an ID)
-                    pqns = [
-                        value.split("//")[-1]
-                    ]  # removes file:// if present, or longer path
-                    used_entities.append(pqns[0])
-                    location = value
+                    pqn = value.split("//")[-1]  # removes file:// if present, or longer path
+                    used_entities.append(pqn)
+                    inputs = [(pqn, label, value, entity)]
                     logger.debug(
                         f"No record found for input entity {pname}={value}, assuming it is a file or a URL"
                     )
                 else:
                     # Entity is a value or an ID
-                    location = None
                     multiplicity = pdict["multiplicity"]
                     if not (multiplicity.isdigit() and int(multiplicity) <= 1):  # several values, or not specified
                         sep = pdict.get("separator", " ")
@@ -346,8 +352,9 @@ def job2prov(
                         pqns = value.split(sep)
                     else:
                         pqns = [value]
+                    inputs = [(pqn, label, None, entity) for pqn in pqns]
                 # For each entity corresponding to this role
-                for pqn in pqns:
+                for pqn, label, location, entity in inputs:
                     # Add Entity
                     e_in.append(pdoc.entity(pqn))
                     e_in[-1].add_attributes(

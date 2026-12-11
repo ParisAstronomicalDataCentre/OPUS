@@ -182,7 +182,7 @@
                                     <div class="input-group-text">=</div>\
                                     <input class="used_default form-control" name="used_default_' + ii + '" type="text" placeholder="Default value" />\
                                     <div class="input-group-text">Mult. </div>\
-                                    <input class="used_multiplicity form-control" name="used_multiplicity_' + ii + '" type="text" title="Multiplicity" maxlength="2" style="width: 30px;"/>\
+                                    <input class="used_multiplicity form-control" name="used_multiplicity_' + ii + '" type="text" title="Multiplicity: number of files, * or a number above 1 for several files (empty: one file)" maxlength="2" style="width: 30px;"/>\
                                     <div class="input-group-btn">\
                                         <select name="used_contenttype_' + ii + '" class="used_contenttype select-small selectpicker">\
                                             ' + options + '\
@@ -205,13 +205,12 @@
                             </div>\
                             <div style="height: 1px;"></div>\
                             <div class="input-group input-group-sm col-md-12" style="width:100%">\
-                                <span class="input-group-text" title="The input is a File or an ID, possibly with a URL to resolve the ID and download the file (use $ID in the URL template).">\
+                                <span class="input-group-text" title="File: given by upload, URL, or identifier (in the entity store, or replaced in the optional URL template, e.g. https://example.com/data?id=$ID). Value: given as is to the job.">\
                                     File <input class="used_isfile ms-1 me-2" name="used_isfile_' + ii + '" type="radio" value="File" checked/>\
                                     or value  <input class="used_isfile ms-1 me-2" name="used_isfile_' + ii + '" type="radio" value="value"/>\
-                                    or ID  <input class="used_isfile ms-1 me-2" name="used_isfile_' + ii + '" type="radio" value="ID"/>\
-                                    + access URL\
+                                    URL for identifiers\
                                 </span>\
-                                <input class="used_url form-control" name="used_url_' + ii + '" type="text" placeholder="http://url_to_the_input_file?id=$ID" style="border-bottom-right-radius: 4px; border-top-right-radius: 4px;" />\
+                                <input class="used_url form-control" name="used_url_' + ii + '" type="text" placeholder="optional, e.g. https://example.com/data?id=$ID" style="border-bottom-right-radius: 4px; border-top-right-radius: 4px;" />\
                             </div>\
                             <div style="height: 10px;"></div>\
                         </td>\
@@ -435,11 +434,11 @@
     //				    $('select[name=used_type_' + i + ']').val(jdl.used[used]['content_type']);
     //				    $('input[name=used_default_' + i + ']').val(jdl.used[used]['default']);
     //				    $('input[name=used_annotation_' + i + ']').val(jdl.used[used]['annotation']);
-                        if (jdl.used[used]['url'].indexOf('file://') == -1) {
-                            var isfile = jdl.used[used]['url'] ? 'ID' : 'value';
-                            $('input[name=used_isfile_' + i + '][value=' + isfile + ']').prop("checked", true);
-                            $('input[name=used_url_' + i + ']').val(jdl.used[used]['url']);
-                        }
+                        // file (url: file://$ID, or a URL template), or value (no url)
+                        var url = jdl.used[used]['url'] || '';
+                        var isfile = (url || jdl.used[used]['datatype'] == 'file') ? 'File' : 'value';
+                        $('input[name=used_isfile_' + i + '][value=' + isfile + ']').prop("checked", true);
+                        $('input[name=used_url_' + i + ']').val(url.indexOf('file://') == 0 ? '' : url);
                     };
                     $('.selectpicker').selectpicker('refresh');
                     // Fill generated_list table
