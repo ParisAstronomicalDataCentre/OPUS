@@ -283,8 +283,8 @@ class Manager:
         """Get job results"""
         pass
 
-    def cp_script(self, jobname):
-        """Copy job script"""
+    def cp_script(self, jobname, script=None):
+        """Copy job script (script: file to copy, default: the validated script of the job)"""
         pass
 
 
@@ -789,12 +789,12 @@ class SLURMManager(Manager):
             except Exception:
                 logger.debug(f"Cannot get results for job {job.jobid}")
 
-    def cp_script(self, jobname):
-        """Copy job script to SLURM server"""
+    def cp_script(self, jobname, script=None):
+        """Copy job script to SLURM server (script: file to copy, default: the validated script of the job)"""
         cmd = [
             "scp",
             *self.ssh_opts,
-            f"{settings.SCRIPTS_PATH}/{jobname}.sh",
+            script or f"{settings.SCRIPTS_PATH}/{jobname}.sh",
             f"{self.ssh_arg}:{self.scripts_path}/{jobname}.sh",
         ]
         logger.debug(" ".join(cmd))

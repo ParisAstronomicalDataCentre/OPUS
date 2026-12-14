@@ -87,8 +87,14 @@ var uws_client = (function($) {
         };
         global.fadeOutAll = fadeOutAll;
         var showMessage = function (msg, category) {
-            if (category.length == 0) {
+            if (!category) {
                 category = 'info';
+            }
+            if (category == 'danger' || category == 'error') {
+                // error: kept until closed (time to read it)
+                $("#messages").append('<div class="alert alert-danger alert-dismissible text-center">' + msg
+                    + '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button></div>');
+                return;
             }
             $("#messages").append('<div class="fadeOut alert alert-' + category + ' text-center">' + msg + '</div>');
             fadeOutAll();

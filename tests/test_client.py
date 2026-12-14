@@ -258,6 +258,7 @@ class TestOIDCLogin:
         assert response.status_code == 303 and response.headers["Location"] == "/"
         html = client.get("/").get_data(as_text=True)
         assert f"Login with {IDP_NAME} failed: Scope &#39;offline_access&#39; not allowed" in html
+        assert 'class="alert alert-danger alert-dismissible' in html  # error kept until closed
         assert not signed_in(client)
         with client.session_transaction() as s:
             assert "oidc_idp" not in s

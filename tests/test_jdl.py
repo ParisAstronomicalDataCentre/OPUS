@@ -14,6 +14,7 @@ as used by the Job Definition page of the client:
 import glob
 import os
 import re
+import subprocess
 import time
 
 import pytest
@@ -26,7 +27,7 @@ from test_jobs import (  # noqa: F401 (server fixture)
     server,
     wait,
 )
-from uws_server import jdl_history, uws_server
+from uws_server import jdl_history, managers, uws_server
 from uws_server.settings import settings
 
 ADMIN = (settings.ADMIN_NAME, settings.ADMIN_TOKEN.get_secret_value())
@@ -197,6 +198,26 @@ class TestValidation:
 
     def test_validate_unknown(self, server):  # noqa: F811 (server fixture)
         assert validate(server, "def_unknown").status_code == 500
+
+    def test_validate_script_not_copied(self, server, monkeypatch):  # noqa: F811 (server fixture)
+        """SLURM manager: the script cannot be copied to the cluster, the error of scp is given, and the job definition
+        is not validated (still to validate)"""
+        submit(server, "def_scp")
+        monkeypatch.setattr(settings, "MANAGER", "SLURM")
+
+        def check_output(cmd, **kwargs):
+            raise subprocess.CalledProcessError(
+                255, cmd, output="Host key verification failed.\r\nscp: Connection closed\r\n"
+            )
+
+        monkeypatch.setattr(managers.sp, "check_output", check_output)
+        response = validate(server, "def_scp")
+        assert response.status_code == 500
+        assert "Command scp failed (exit code 255): Host key verification failed. scp: Connection closed" in (
+            response.text
+        )
+        assert "def_scp" not in jobnames(server)
+        assert "def_scp" in requests.get(f"{base_url(server)}/jdl_admin/pending", auth=ADMIN).text
 
     def test_validate_and_run(self, server):  # noqa: F811 (server fixture)
         submit(server, "def_run")

@@ -376,6 +376,11 @@ def abort_500_except(msg=None, msg_public=None):
     message = "".join(tb)
     if msg:
         message += msg
+    if isinstance(exc_info[1], sp.CalledProcessError):
+        # command run by the server (e.g. ssh/scp to the SLURM cluster): its error message helps (e.g. "Host key
+        # verification failed", "Permission denied (publickey)")
+        message += f"\nOutput: {exc_info[1].output}"
+        msg_public = msg_public or command_error(exc_info[1])
     logger.error("\n" + message)
     if settings.DEBUG:
         abort(500, message)
@@ -383,6 +388,14 @@ def abort_500_except(msg=None, msg_public=None):
         if not msg_public:
             msg_public = "Internal Server Error"
         abort(500, msg_public)
+
+
+def command_error(e):
+    """Short public message for a command that failed: its name, exit code, and the end of its output"""
+    cmd = e.cmd[0] if isinstance(e.cmd, (list, tuple)) else str(e.cmd).split()[0]
+    lines = [line.strip() for line in str(e.output or "").splitlines() if line.strip()]
+    output = " ".join(lines[-3:])[-500:]
+    return f"Command {cmd} failed (exit code {e.returncode})" + (f": {output}" if output else "")
 
 
 # ----------
@@ -919,6 +932,11 @@ def validate_job_definition(jobname):
         if not os.path.isfile(script_src):
             logger.info("No job script found for validation: " + script_src)
             abort_500("No job script found for " + jobname)
+        # Copy the script to the job manager first (e.g. SLURM cluster): if it fails, the job definition is not
+        # validated (still to validate)
+        manager = getattr(managers, settings.MANAGER + "Manager")()
+        manager.cp_script(jobname, script=script_src)
+        logger.info("Job script copied to work cluster: " + jobname)
         # Keep the current version in saved/ (job definition and script with the same name)
         saved = None
         if os.path.isfile(jdl_dst):
@@ -936,10 +954,6 @@ def validate_job_definition(jobname):
         os.utime(jdl_dst)
         os.utime(script_dst)
         logger.info("Job definition and script validated: " + jobname)
-        # Copy script to job manager
-        manager = getattr(managers, settings.MANAGER + "Manager")()
-        manager.cp_script(jobname)
-        logger.info("Job script copied to work cluster: " + jobname)
         jdl = getattr(uws_jdl, settings.JDL)()
         jdl.read(jobname)
         jdl_history.log_event(jobname, "validated", user.name, version=jdl.content.get("version"), saved=saved)

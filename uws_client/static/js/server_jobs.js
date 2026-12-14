@@ -180,7 +180,10 @@
     function ajax_error(msg) {
         return function (xhr, status, exception) {
             $('#loading').hide();
-            global.showMessage(msg + ' (' + xhr.status + ': ' + (exception || status) + ')', 'danger');
+            // message of the server, if any (error page of the server: message in <pre>, already escaped)
+            var detail = (xhr.responseText || '').match(/<pre>([\s\S]*?)<\/pre>/);
+            detail = detail ? detail[1].trim() : (exception || status);
+            global.showMessage(msg + ' (' + xhr.status + ': ' + detail + ')', 'danger');
         };
     }
 
