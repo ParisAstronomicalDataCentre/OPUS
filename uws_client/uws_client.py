@@ -196,7 +196,7 @@ class User(db.Model, UserMixin):
     # username = db.Column(db.String(255), unique=True, index=True)
     password = db.Column(db.String(255))
     token = db.Column(db.String(255), default=gen_token)
-    active = db.Column(db.Boolean())
+    active = db.Column(db.Boolean(), default=True)
     fs_uniquifier = db.Column(
         db.String(255), unique=True, nullable=False, default=gen_token
     )
@@ -511,9 +511,43 @@ class UserView(sqla.ModelView):
     # form_excluded_columns = ('password',)
     column_auto_select_related = True
     form_overrides = {"password": PasswordField}
+    form_args = {"active": {"default": True}}  # new account active by default
 
     def is_accessible(self):
         return current_user.has_role("admin")
+
+    def on_model_change(self, form, model, is_created):
+        # password typed in the form: hashed (as at registration); field left empty (it is never filled with the
+        # current value): password unchanged
+        if form.password.data:
+            model.password = hash_password(form.password.data)
+        else:
+            model.password = form.password.object_data
+
+    def after_model_change(self, form, model, is_created):
+        # new active account: created on the server too (as at login)
+        if is_created and model.active:
+            create_server_account(model)
+
+
+def create_server_account(user):
+    """Create the account of a user on the server, with a request as this user (the server adds the user, name and
+    token, at its first request, as at login). Returns True if the server answered."""
+    if app.config["UWS_AUTH"] not in ("Basic", "OIDC"):
+        return False  # external UWS service: no account
+    try:
+        response = requests.get(
+            f"{app.config['UWS_SERVER_URL']}/jdl", auth=HTTPBasicAuth(user.email, user.token), timeout=10
+        )
+        response.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        logger.warning(f"Cannot create the account of {user.email} on the server: {type(e).__name__}")
+        flash(f"The account of {user.email} could not be created on the server (it will be at its first login)",
+              "warning")
+        return False
+    logger.info(f"Account of {user.email} created on the server")
+    flash(f"The account of {user.email} is created on the server", "info")
+    return True
 
 
 # Customized Role model for SQL-Admin

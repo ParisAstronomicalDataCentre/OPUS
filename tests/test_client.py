@@ -535,6 +535,32 @@ class TestAdminPages:
         assert users.status_code == 200 and local_user in users.get_data(as_text=True)
         assert client.get("/admin/role/").status_code == 200
 
+    def test_new_account(self, client, live_server):
+        """Account created by the administrator: active by default, and created on the server (with its token)"""
+        self.admin_login(client)
+        form = client.get("/admin/user/new/").get_data(as_text=True)
+        assert re.search(r'<input[^>]*checked[^>]*name="active"|<input[^>]*name="active"[^>]*checked', form)
+        email = unique_email("new")
+        response = client.post("/admin/user/new/", data={"email": email, "password": PASSWORD, "active": "y"},
+                               follow_redirects=True)
+        assert response.status_code == 200
+        assert f"The account of {email} is created on the server" in response.get_data(as_text=True)
+        with c.app.app_context():
+            user = c.User.query.filter_by(email=email).one()
+            assert user.active
+            token = user.token
+        job_storage = getattr(__import__("uws_server.storage").storage, server_settings.STORAGE + "JobStorage")()
+        assert [u["token"] for u in job_storage.get_users(name=email)] == [token]
+        # the password is hashed (the user can log in), and kept when the account is edited without password
+        with c.app.app_context():
+            user = c.User.query.filter_by(email=email).one()
+            assert user.password != PASSWORD
+            user_id = user.id
+        client.post(f"/admin/user/edit/?id={user_id}", data={"email": email, "password": "", "active": "y"})
+        client.post("/accounts/logout")
+        password_login(client, email)
+        assert signed_in(client)
+
     def test_client_accounts_refused(self, client, local_user):
         password_login(client, local_user)  # not an administrator
         assert client.get("/admin/user/").status_code in (302, 403)
