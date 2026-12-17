@@ -118,6 +118,10 @@ class UserStorage:
         """Update user attribute"""
         pass
 
+    def is_active(self, name, token):
+        """Check if the account name + token is active (True if not found)"""
+        return True
+
     def add_role(self, name, token, role=""):
         """Add role to user, i.e. access to a job"""
         pass
@@ -432,6 +436,12 @@ class SQLAlchemyJobStorage(JobStorage, UserStorage, EntityStorage):
                 return name
             else:
                 logger.error(f"User {name} not found in db")
+
+    def is_active(self, name, token):
+        """Check if the account name + token is active (True if not found, or not set)"""
+        with self.get_session() as session:
+            row = session.query(self.User).filter_by(name=name, token=token).first()
+            return row is None or row.active is not False
 
     def get_roles(self, user):
         with self.get_session() as session:

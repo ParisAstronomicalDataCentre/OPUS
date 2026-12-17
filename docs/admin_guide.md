@@ -115,6 +115,10 @@ status, token, and roles. The role `admin` gives access to the administration pa
 the other accounts, and `oidc` to the accounts created from an Identity Provider. These roles of the client are
 different from the roles of the users on the server (see **Server Accounts**).
 
+An account created in this page is active by default, and is also created on the server (with its token, as at the
+first login). When an account is deactivated or activated again (**Active**), its account on the server is
+deactivated or activated too, so that its token cannot be used directly on the server.
+
 Users can also create their own account on the registration page of the client (**Register**, next to **Local
 login** in the menu), if it is enabled with `OPUS_SECURITY_REGISTERABLE=true` in `.env` (disabled by default). Users can also
 sign in with an external account if Identity Providers are configured (`OPUS_OIDC_IDPS`, OpenID Connect): their
@@ -131,7 +135,8 @@ client), each with its own jobs and permissions. For each account, the page allo
 
 * set its **roles**: the job names that this user can run (or `all`), used when `OPUS_CHECK_PERMISSIONS=true`,
 * change its **token**,
-* **delete** it,
+* **deactivate** it (**Active** unchecked): the server refuses its requests (403), its jobs and roles are kept,
+* **delete** it (the account is created again, without roles, at its next request: deactivate it to refuse it),
 * **import** it in the client: a client account is created with the same name and token, then its password has to
   be set in the form that is displayed.
 

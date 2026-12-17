@@ -185,6 +185,9 @@ def set_user(jobname=None):
     # Add user if not in db
     job_storage = getattr(storage, settings.STORAGE + "JobStorage")()
     job_storage.add_user(user.name, token=user.token)
+    # A deactivated account is refused (except the admin account, to avoid a lockout)
+    if user.name != settings.ADMIN_NAME and not job_storage.is_active(user.name, user.token):
+        abort_403(f"User {user.name} is deactivated on this server")
     # Check and add roles from APP_TOKEN
     if settings.APP_TOKENS and user_token in settings.APP_TOKENS:
         # An application token was found and roles will be added

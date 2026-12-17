@@ -10,7 +10,7 @@ import json
 import os
 import subprocess
 import time
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import requests
 import yaml
@@ -528,6 +528,9 @@ class UserView(sqla.ModelView):
         # new active account: created on the server too (as at login)
         if is_created and model.active:
             create_server_account(model)
+        # account activated or deactivated: the same on the server
+        elif not is_created and bool(form.active.object_data) != bool(model.active):
+            set_server_account_active(model, bool(model.active))
 
 
 def create_server_account(user):
@@ -547,6 +550,35 @@ def create_server_account(user):
         return False
     logger.info(f"Account of {user.email} created on the server")
     flash(f"The account of {user.email} is created on the server", "info")
+    return True
+
+
+def set_server_account_active(user, active):
+    """Activate or deactivate the account of a user on the server (asked with the admin token). A deactivated account
+    is created first if needed, else it would be created active at its first request. Returns True if done."""
+    if app.config["UWS_AUTH"] not in ("Basic", "OIDC"):
+        return False  # external UWS service: no account
+    users_url = f"{app.config['UWS_SERVER_URL']}{settings.SCIM_ENDPOINT}/Users"
+    auth = HTTPBasicAuth(settings.ADMIN_NAME, settings.ADMIN_TOKEN.get_secret_value())
+    data = {"user_token": user.token, "active": "true" if active else "false"}
+    state = "activated" if active else "deactivated"
+    try:
+        response = requests.post(f"{users_url}/{quote(user.email, safe='')}", data=data, auth=auth, timeout=10)
+        if response.status_code == 404 and not active:
+            # not on the server yet: created, then deactivated
+            created = requests.post(users_url, data={"name": user.email, "token": user.token}, auth=auth, timeout=10)
+            created.raise_for_status()
+            response = requests.post(f"{users_url}/{quote(user.email, safe='')}", data=data, auth=auth, timeout=10)
+        if response.status_code == 404:
+            return True  # activated but not on the server yet: created active at its first login
+        response.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        logger.warning(f"Cannot set the account of {user.email} {state} on the server: {type(e).__name__}")
+        flash(f"The account of {user.email} could not be {state} on the server (check that the client is trusted "
+              "by the server)", "warning")
+        return False
+    logger.info(f"Account of {user.email} {state} on the server")
+    flash(f"The account of {user.email} is {state} on the server", "info")
     return True
 
 

@@ -116,6 +116,19 @@ class TestScim:
         assert response.status_code == 200
         assert requests.get(f"{scim}/Users/{name}", auth=ADMIN).status_code == 404
 
+    def test_deactivated(self, scim, live_server):
+        name = f"inactive{time.time_ns()}@example.org"
+        token = f"token{time.time_ns()}"
+        assert requests.get(f"{live_server}/jdl", auth=(name, token)).status_code == 200
+        response = requests.post(f"{scim}/Users/{name}", data={"user_token": token, "active": "false"}, auth=ADMIN)
+        assert response.json()["active"] is False
+        response = requests.get(f"{live_server}/jdl", auth=(name, token))
+        assert response.status_code == 403 and "deactivated" in response.text
+        # another account with the same name (other token) is not concerned
+        assert requests.get(f"{live_server}/jdl", auth=(name, token + "b")).status_code == 200
+        requests.post(f"{scim}/Users/{name}", data={"user_token": token, "active": "true"}, auth=ADMIN)
+        assert requests.get(f"{live_server}/jdl", auth=(name, token)).status_code == 200
+
     def test_errors(self, scim):
         assert requests.post(f"{scim}/Users", data={}, auth=ADMIN).status_code == 500
         assert requests.get(f"{scim}/Users/unknown", auth=ADMIN).status_code == 404

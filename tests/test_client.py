@@ -561,6 +561,29 @@ class TestAdminPages:
         password_login(client, email)
         assert signed_in(client)
 
+    def test_deactivate_account(self, client, live_server):
+        """Account deactivated or activated by the administrator: the same on the server"""
+        self.admin_login(client)
+        email = unique_email("deactivated")
+        client.post("/admin/user/new/", data={"email": email, "password": PASSWORD, "active": "y"})
+        with c.app.app_context():
+            user = c.User.query.filter_by(email=email).one()
+            user_id, token = user.id, user.token
+        job_storage = getattr(__import__("uws_server.storage").storage, server_settings.STORAGE + "JobStorage")()
+        # unchecked "active" (absent from the form)
+        response = client.post(f"/admin/user/edit/?id={user_id}", data={"email": email, "password": ""},
+                               follow_redirects=True)
+        assert f"The account of {email} is deactivated on the server" in response.get_data(as_text=True)
+        assert not job_storage.is_active(email, token)
+        response = client.post(f"/admin/user/edit/?id={user_id}", data={"email": email, "password": "", "active": "y"},
+                               follow_redirects=True)
+        assert f"The account of {email} is activated on the server" in response.get_data(as_text=True)
+        assert job_storage.is_active(email, token)
+        # saved without change: nothing sent
+        response = client.post(f"/admin/user/edit/?id={user_id}", data={"email": email, "password": "", "active": "y"},
+                               follow_redirects=True)
+        assert "on the server" not in response.get_data(as_text=True)
+
     def test_client_accounts_refused(self, client, local_user):
         password_login(client, local_user)  # not an administrator
         assert client.get("/admin/user/").status_code in (302, 403)

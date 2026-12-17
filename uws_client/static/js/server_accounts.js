@@ -10,7 +10,62 @@
     var server_endpoint;
     var client_endpoint;
     var scim_endpoint;
-    var job_options = [];
+    var jobnames = [];
+    var account_names = {};  // user name of each account row (label account_N)
+
+    function esc(text) {
+        // escape text put in HTML
+        return $('<div>').text(text == null ? '' : String(text)).html();
+    }
+
+    function role_line(prefix, role) {
+        // one checked role, can be unchecked
+        var label = (role == 'all') ? 'all <small class="text-body-secondary">(every job)</small>' : esc(role);
+        return '\
+            <div class="form-check text-start role-line">\
+                <input class="form-check-input role-check" type="checkbox" value="' + esc(role) + '" id="role_' + prefix + '_' + esc(role) + '" checked>\
+                <label class="form-check-label" for="role_' + prefix + '_' + esc(role) + '">' + label + '</label>\
+            </div>';
+    }
+
+    function roles_widget(prefix, roles) {
+        // list of the roles (one checked line each) and a dropdown to add new roles
+        var lines = '';
+        for (var r in roles) {
+            lines += role_line(prefix, roles[r]);
+        }
+        return '\
+            <div id="roles_' + prefix + '" class="roles-widget" data-prefix="' + prefix + '">\
+                <div class="roles-list">' + lines + '</div>\
+                <div class="d-flex gap-1 mt-1">\
+                    <div class="dropdown">\
+                        <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" data-bs-popper-config=\'{"strategy":"fixed"}\' aria-expanded="false" title="Add a role">\
+                            <span class="bi bi-plus-lg"></span> Add role\
+                        </button>\
+                        <ul class="dropdown-menu add-role-menu" style="max-height: 20em; overflow-y: auto;"></ul>\
+                    </div>\
+                </div>\
+            </div>';
+    }
+
+    function checked_roles(prefix) {
+        // roles checked in the widget, as a comma-separated list
+        return $('#roles_' + prefix + ' .role-check:checked').map(function() { return $(this).val(); }).get().join(',');
+    }
+
+    function fill_add_role_menu(widget) {
+        // roles that are not already in the list
+        var present = widget.find('.role-check').map(function() { return $(this).val(); }).get();
+        var menu = widget.find('.add-role-menu').empty();
+        var choices = ['all'].concat(jobnames).filter(function(r) { return present.indexOf(r) < 0; });
+        if (choices.length == 0) {
+            menu.append('<li><span class="dropdown-item-text text-body-secondary">No other role</span></li>');
+        }
+        for (var c in choices) {
+            var label = (choices[c] == 'all') ? 'all <small class="text-body-secondary">(every job)</small>' : esc(choices[c]);
+            menu.append('<li><a class="dropdown-item add-role" href="#" data-role="' + esc(choices[c]) + '">' + label + '</a></li>');
+        }
+    }
 
     function get_jobnames() {
         // Get jobnames from server
@@ -23,10 +78,7 @@
             success : function(json) {
                 $('#loading').hide();
                 console.log(json['jobnames']);
-                // Fill select
-                for (var jn in json['jobnames']) {
-                    job_options.push('<option value="' + json['jobnames'][jn] + '">' + json['jobnames'][jn] + '</option>')
-                };
+                jobnames = json['jobnames'] || [];
                 get_users();
             },
             error : function(xhr, status, exception) {
@@ -59,32 +111,27 @@
         $('#loading').hide();
         var users = json['Resources'];
         $('#server_accounts_tbody').empty();
+        account_names = {};
         for (var u in users) {
             var user = users[u]
             // one row per account (name + token): several accounts can have the same name
             var user_label = 'account_' + u;
+            var roles = (user.roles || '').split(',').filter(function(r) { return r; });
             //console.log(user_label);
             var row = '\
             <tr id="' + user_label + '">\
                 <td class="text-center" style="vertical-align: middle;" title="Creation date: ' + user.meta.created + '">\
-                    ' + user.userName + '\
+                    ' + esc(user.userName) + '\
+                </td>\
+                <td style="vertical-align: middle;">\
+                    ' + roles_widget(user_label, roles) + '\
                 </td>\
                 <td class="text-center" style="vertical-align: middle;">\
-                    <div class="input-group">\
-                        <select id="roles_' + user_label + '" class="selectpicker" title="None" data-container="body" multiple>\
-                            ' + job_options.join() + '\
-                        </select>\
-                        <button id="button_roles_' + user_label + '" type="button" class="roles btn btn-outline-secondary" title="Save the roles">\
-                            <span class="bi bi-send-fill"></span>\
-                        </button>\
-                    </div>\
-                </td>\
-                <td class="text-center" style="vertical-align: middle;">\
-                    <div class="input-group">\
-                    <input class="form-control" id="token_' + user_label + '" name="token_' + user_label + '" type="text" value="' + user.token + '"/>\
-                    <input class="form-control" id="current_token_' + user_label + '" name="token_' + user_label + '" type="text" value="' + user.token + '" style="display:none"/>\
+                    <div class="input-group input-group-sm">\
+                    <input class="form-control font-monospace" id="token_' + user_label + '" name="token_' + user_label + '" type="text" value="' + esc(user.token) + '" title="' + esc(user.token) + '"/>\
+                    <input class="form-control" id="current_token_' + user_label + '" name="token_' + user_label + '" type="text" value="' + esc(user.token) + '" style="display:none"/>\
                         <div class="input-group-btn">\
-                            <button id="button_token_' + user_label + '" type="button" class="token btn btn-outline-secondary">\
+                            <button id="button_token_' + user_label + '" type="button" class="token btn btn-sm btn-outline-secondary">\
                                 <span class="bi bi-send-fill"></span>\
                                 <span class="d-none d-lg-inline"></span>\
                             </button>\
@@ -92,32 +139,25 @@
                     </div>\
                 </td>\
                 <td class="text-center" style="vertical-align: middle;">\
-                    <input id="active_' + user_label + '" name="active_' + user_label + '" type="checkbox" checked="' + user.active + '" disabled="true"/>\
+                    <input id="active_' + user_label + '" name="active_' + user_label + '" type="checkbox" class="form-check-input" title="Uncheck to deactivate the account (refused by the server)"' + (user.active === false ? '' : ' checked') + '/>\
                 </td>\
                 <td class="text-center" style="vertical-align: middle;">\
                     <div class="input-group-btn">\
-                        <button id="button_delete_' + user_label + '" type="button" class="delete btn btn-outline-secondary">\
+                        <button id="button_delete_' + user_label + '" type="button" class="delete btn btn-sm btn-outline-secondary" title="Delete the account">\
                             <span class="bi bi-trash"></span>\
-                            <span class="d-none d-lg-inline">Delete</span>\
+                            <span class="d-none d-xl-inline">Delete</span>\
                         </button>\
-                        <button id="button_import_' + user_label + '" type="button" class="import btn btn-outline-secondary">\
+                        <button id="button_import_' + user_label + '" type="button" class="import btn btn-sm btn-outline-secondary" title="Import to client">\
                             <span class="bi bi-box-arrow-in-down"></span>\
-                            <span class="d-none d-lg-inline">Import to client</span>\
+                            <span class="d-none d-xl-inline">Import</span>\
                         </button>\
                     </div>\
                 </td>\
             </tr>';
             $('#server_accounts_tbody').append(row);
-            var roles = user.roles.split(',');
-            // console.log(roles);
-            $('.selectpicker').selectpicker('refresh');
-            if (roles[0] == 'all') {
-                $('#roles_' + user_label).selectpicker('selectAll');
-            } else {
-                $('#roles_' + user_label).selectpicker('val', roles);
-            }
-            $('#button_roles_' + user_label).click({name: user.userName, label: user_label, key: 'roles'}, patch_user);
+            account_names[user_label] = user.userName;
             $('#button_token_' + user_label).click({name: user.userName, label: user_label, key: 'token'}, patch_user);
+            $('#active_' + user_label).change({name: user.userName, label: user_label, key: 'active'}, patch_user);
             $('#button_delete_' + user_label).click({name: user.userName, token: user.token}, delete_user);
             $('#button_import_' + user_label).click({name: user.userName, token: user.token}, import_user);
         }
@@ -125,29 +165,34 @@
         var row = '\
         <tr id="add_user" style="border-top: 2px solid lightgrey;">\
             <td class="text-center" style="vertical-align: middle;" width="150">\
-                <input class="form-control" id="name" name="name" type="text"/>\
+                <input class="form-control form-control-sm" id="name" name="name" type="text"/>\
+            </td>\
+            <td style="vertical-align: middle;">\
+                ' + roles_widget('new', []) + '\
             </td>\
             <td class="text-center" style="vertical-align: middle;">\
-                <select id="roles" class="selectpicker match-content" title="None" data-container="body" multiple>\
-                    ' + job_options.join() + '\
-                </select>\
+                <input class="form-control form-control-sm font-monospace" id="token" name="token" type="text" placeholder="Empty: generated"/>\
             </td>\
             <td class="text-center" style="vertical-align: middle;">\
-                <input class="form-control" id="token" name="token" type="text" placeholder="Leave empty for automatic generation"/>\
+                <input id="active" name="active" type="checkbox" class="form-check-input" checked disabled title="A new account is active"/>\
             </td>\
             <td class="text-center" style="vertical-align: middle;">\
-                <input id="active" name="active" type="checkbox" checked="true" disabled="true"/>\
-            </td>\
-            <td class="text-center" style="vertical-align: middle;">\
-                <button id="button_add_user" type="submit" class="submit btn btn-outline-secondary">\
+                <button id="button_add_user" type="submit" class="submit btn btn-sm btn-outline-secondary">\
                     <span class="bi bi-plus-lg"></span>\
-                    <span class="d-none d-lg-inline">&nbsp;Add new account</span>\
+                    <span class="d-none d-xl-inline">&nbsp;Add</span>\
                 </button>\
             </td>\
         </tr>';
         $('#server_accounts_tbody').append(row);
         $('#button_add_user').click(add_user);
-        $('.selectpicker').selectpicker('refresh');
+    }
+
+    function save_roles(widget) {
+        // roles of an existing account are saved on the server at each change (not for the new account row)
+        var label = widget.data('prefix');
+        if (label in account_names) {
+            patch_user({data: {name: account_names[label], label: label, key: 'roles'}});
+        }
     }
 
     function patch_user(event) {
@@ -155,17 +200,14 @@
         var name = event.data.name;
         var key = event.data.key;
         var user_label = event.data.label;
-        var value = $('#' + key + '_' + user_label).val();
         var token = $('#current_token_' + user_label).val();
+        var value;
         if (key == 'roles') {
-            // if($('#' + key + '_' + user_label +' option:selected').length == job_options.length){
-            //    console.log('all options selected');
-            //     value = 'all';
-            // } else {
-            if (value != null) {
-                value = value.join(',');
-            };
-            // }
+            value = checked_roles(user_label);
+        } else if (key == 'active') {
+            value = $('#active_' + user_label).is(':checked') ? 'true' : 'false';
+        } else {
+            value = $('#' + key + '_' + user_label).val();
         }
         console.log(name, key, value);
         $.ajax({
@@ -178,13 +220,16 @@
 			dataType: "json",
 			success : function(json) {
                 $('#loading').hide();
-				global.showMessage('User ' + json.userName + ' patched (' + key + ')', 'success');
+				var what = (key == 'active') ? (json.active ? 'activated' : 'deactivated') : 'patched (' + key + ')';
+				global.showMessage('User ' + json.userName + ' ' + what, 'success');
                 get_users();
 			},
             error : function(xhr, status, exception) {
                 $('#loading').hide();
 				console.log(exception);
 				global.showMessage('Cannot patch user, not found or check admin token', 'danger');
+                // show the values stored on the server
+                get_users();
 			}
 		});
     }
@@ -192,12 +237,7 @@
     function add_user() {
         $('#loading').show();
         var name = $('#name').val();
-        var roles = $('#roles').val();
-        if (roles != null) {
-            roles = roles.join(',');
-        } else {
-            roles = '';
-        }
+        var roles = checked_roles('new');
         var token = $('#token').val();
         $.ajax({
 			url : server_url + scim_endpoint + '/Users/',
@@ -284,6 +324,20 @@
 
         // Actions
         $('#refresh_list').click(get_users);
+
+        // Roles: list the roles to add when the dropdown opens, add a checked line when one is chosen
+        $('#server_accounts_tbody').on('show.bs.dropdown', '.roles-widget .dropdown', function() {
+            fill_add_role_menu($(this).closest('.roles-widget'));
+        });
+        $('#server_accounts_tbody').on('click', '.add-role', function(e) {
+            e.preventDefault();
+            var widget = $(this).closest('.roles-widget');
+            widget.find('.roles-list').append(role_line(widget.data('prefix'), $(this).attr('data-role')));
+            save_roles(widget);
+        });
+        $('#server_accounts_tbody').on('change', '.role-check', function() {
+            save_roles($(this).closest('.roles-widget'));
+        });
 
     });
 
